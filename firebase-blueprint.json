@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "ConfigGeneral": {
+      "title": "ConfigGeneral",
+      "description": "General settings of the delivery system",
+      "type": "object",
+      "properties": {
+        "precioKgDefault": {
+          "type": "number",
+          "description": "Default price per kg of tortilla"
+        },
+        "precioFrijolDefault": {
+          "type": "number",
+          "description": "Default price per bag of beans"
+        },
+        "precioOtrosDefault": {
+          "type": "number",
+          "description": "Default price for other items"
+        },
+        "repartidores": {
+          "type": "array",
+          "description": "List of available delivery drivers"
+        },
+        "rutas": {
+          "type": "array",
+          "description": "List of available delivery routes"
+        },
+        "nombreTortilleria": {
+          "type": "string",
+          "description": "Name of the business"
+        }
+      },
+      "required": ["precioKgDefault", "precioFrijolDefault", "precioOtrosDefault", "repartidores", "rutas", "nombreTortilleria"]
+    },
+    "Tienda": {
+      "title": "Tienda",
+      "description": "Store configuration",
+      "type": "object",
+      "properties": {
+        "nombre": {
+          "type": "string",
+          "description": "Name of the store"
+        },
+        "ubicacion": {
+          "type": "string",
+          "description": "Location description"
+        },
+        "precioBase": {
+          "type": "number",
+          "description": "Specific price base for this store"
+        },
+        "notas": {
+          "type": "string",
+          "description": "Optional notes"
+        },
+        "activo": {
+          "type": "boolean",
+          "description": "Whether this store is active"
+        }
+      },
+      "required": ["nombre", "precioBase", "activo"]
+    },
+    "RepartoDia": {
+      "title": "RepartoDia",
+      "description": "Daily delivery sheet",
+      "type": "object",
+      "properties": {
+        "fecha": {
+          "type": "string",
+          "description": "YYYY-MM-DD format date"
+        },
+        "repartidor": {
+          "type": "string",
+          "description": "Assigned delivery driver"
+        },
+        "ruta": {
+          "type": "string",
+          "description": "Assigned route"
+        },
+        "observaciones": {
+          "type": "string",
+          "description": "Notes of the day"
+        },
+        "completado": {
+          "type": "boolean",
+          "description": "Whether the daily delivery is closed and archived"
+        },
+        "filas": {
+          "type": "array",
+          "description": "List of individual store delivery rows"
+        },
+        "totalGeneralKg": {
+          "type": "number",
+          "description": "Sum of all kg delivered"
+        },
+        "totalVentaPesos": {
+          "type": "number",
+          "description": "Sum of all sales in MXN"
+        },
+        "totalCobradoPesos": {
+          "type": "number",
+          "description": "Sum of all cash collected"
+        },
+        "totalDeudaPesos": {
+          "type": "number",
+          "description": "Sum of unpaid credits"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "Timestamp of update"
+        }
+      },
+      "required": ["fecha", "repartidor", "ruta", "completado", "filas", "totalGeneralKg", "totalVentaPesos", "totalCobradoPesos", "totalDeudaPesos", "createdAt", "updatedAt"]
+    },
+    "Usuario": {
+      "title": "Usuario",
+      "description": "User profile information",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "description": "User email address"
+        },
+        "nombre": {
+          "type": "string",
+          "description": "User display name"
+        },
+        "role": {
+          "type": "string",
+          "description": "User application role"
+        },
+        "tortilleria": {
+          "type": "string",
+          "description": "Associated tortillería business name"
+        },
+        "pin": {
+          "type": "string",
+          "description": "Quick login 4-digit PIN"
+        }
+      },
+      "required": ["email", "nombre", "role", "tortilleria", "pin"]
+    }
+  },
+  "firestore": {
+    "config/{configId}": {
+      "schema": "ConfigGeneral",
+      "description": "Document holding the global application config"
+    },
+    "tiendas/{tiendaId}": {
+      "schema": "Tienda",
+      "description": "Collection of available stores/clients"
+    },
+    "repartos/{repartoId}": {
+      "schema": "RepartoDia",
+      "description": "Collection of daily delivery logs"
+    },
+    "usuarios/{usuarioId}": {
+      "schema": "Usuario",
+      "description": "Collection of user profiles"
+    }
+  }
+}

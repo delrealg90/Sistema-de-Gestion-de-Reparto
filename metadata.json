@@ -1,0 +1,6 @@
+{
+  "name": "Sistema de Gestion de Reparto",
+  "description": "Aplicación de nivel empresarial (ERP) para digitalizar la hoja de reparto, producción e inventario de tortillerías, optimizado para reparto en campo con soporte total offline.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

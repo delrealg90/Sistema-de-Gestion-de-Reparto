@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Config Collection Rules
+    match /config/{configId} {
+      allow read, write: if true;
+    }
+
+    // Tiendas Collection Rules
+    match /tiendas/{tiendaId} {
+      allow read, write: if true;
+    }
+
+    // Repartos Collection Rules
+    match /repartos/{repartoId} {
+      allow read, write: if true;
+    }
+
+    // Usuarios Collection Rules
+    match /usuarios/{usuarioId} {
+      allow read, write: if true;
+    }
+  }
+}

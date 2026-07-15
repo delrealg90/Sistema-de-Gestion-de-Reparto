@@ -1,0 +1,251 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { 
+  Lock, 
+  Fingerprint, 
+  LogOut, 
+  User, 
+  ShieldCheck, 
+  Delete,
+  AlertCircle
+} from 'lucide-react';
+import { UserAccount } from '../types';
+
+interface LockScreenProps {
+  user: UserAccount;
+  onUnlock: () => void;
+  onLogout: () => void;
+}
+
+export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps) {
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [isBiometricSuccess, setIsBiometricSuccess] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  // Auto-verify PIN when it reaches 4 digits
+  useEffect(() => {
+    if (pin.length === 4) {
+      setLoading(true);
+      setError(null);
+      const timer = setTimeout(() => {
+        if (pin === user.pin || user.isGuest) {
+          onUnlock();
+        } else {
+          setError('PIN incorrecto. Intenta de nuevo.');
+          setPin('');
+          setLoading(false);
+        }
+      }, 300);
+      return () => clearTimeout(timer);
+    }
+  }, [pin, user, onUnlock]);
+
+  const handleKeyPress = (num: string) => {
+    if (loading) return;
+    setError(null);
+    if (pin.length < 4) {
+      setPin(prev => prev + num);
+    }
+  };
+
+  const handleDelete = () => {
+    if (loading) return;
+    setPin(prev => prev.slice(0, -1));
+  };
+
+  const handleClear = () => {
+    if (loading) return;
+    setPin('');
+  };
+
+  // Simulate ultra-fast biometric fingerprint authentication
+  const handleBiometricUnlock = () => {
+    if (loading) return;
+    setLoading(true);
+    setIsBiometricSuccess(true);
+    setError(null);
+    
+    setTimeout(() => {
+      onUnlock();
+    }, 600);
+  };
+
+  const roleLabels: Record<string, { label: string; color: string; bg: string }> = {
+    administrador: { label: 'Administrador', color: 'text-blue-400', bg: 'bg-blue-500/10 border-blue-500/20' },
+    repartidor: { label: 'Repartidor / Ventas', color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/20' },
+    produccion: { label: 'Producción / Fábrica', color: 'text-orange-400', bg: 'bg-orange-500/10 border-orange-500/20' },
+    cajero: { label: 'POS / Cajero', color: 'text-purple-400', bg: 'bg-purple-500/10 border-purple-500/20' },
+  };
+
+  const currentRole = roleLabels[user.role] || { label: 'Personal', color: 'text-slate-400', bg: 'bg-slate-500/10 border-slate-500/20' };
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-between p-6 relative overflow-hidden font-sans select-none text-white">
+      
+      {/* Glow Effects */}
+      <div className="absolute -top-40 -left-40 w-96 h-96 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-blue-500/5 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff01_1px,transparent_1px),linear-gradient(to_bottom,#ffffff01_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none" />
+
+      {/* Header spacing */}
+      <div className="w-full flex justify-between items-center z-10 max-w-sm mt-2">
+        <div className="flex items-center gap-1.5">
+          <ShieldCheck className="w-5 h-5 text-emerald-500" />
+          <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500 font-bold">Bloqueo Seguro</span>
+        </div>
+        <button
+          onClick={() => {
+            if (confirm('¿Cerrar sesión de esta cuenta? Tendrás que ingresar correo y contraseña.')) {
+              onLogout();
+            }
+          }}
+          className="flex items-center gap-1.5 text-xs text-rose-400 hover:text-rose-300 font-bold bg-rose-950/20 border border-rose-900/30 px-3 py-1.5 rounded-xl transition-all"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Cambiar Cuenta</span>
+        </button>
+      </div>
+
+      {/* Main Avatar & Welcome Card */}
+      <div className="flex-1 flex flex-col items-center justify-center w-full max-w-sm z-10 py-4">
+        {/* Avatar Ring */}
+        <div className="relative mb-4">
+          <motion.div 
+            className="absolute -inset-2 rounded-full bg-gradient-to-tr from-emerald-600 to-blue-500 blur-sm opacity-40"
+            animate={{ scale: [1, 1.05, 1] }}
+            transition={{ duration: 4, repeat: Infinity }}
+          />
+          <div className="w-20 h-20 rounded-full bg-slate-900 border-2 border-slate-800 flex items-center justify-center text-3xl font-black relative overflow-hidden text-emerald-400 uppercase">
+            {user.nombre.substring(0, 2)}
+          </div>
+          <div className="absolute -bottom-1 -right-1 bg-emerald-500 text-[#0F172A] p-1.5 rounded-full border-2 border-slate-950 shadow-md">
+            <Lock className="w-3.5 h-3.5 stroke-[2.5]" />
+          </div>
+        </div>
+
+        {/* User Greetings */}
+        <h2 className="text-2xl font-black tracking-tight text-center">
+          Hola, <span className="bg-gradient-to-r from-emerald-400 to-blue-400 bg-clip-text text-transparent">{user.nombre}</span>
+        </h2>
+        <p className="text-xs text-slate-400 font-semibold tracking-wide text-center mt-0.5">
+          {user.tortilleria}
+        </p>
+
+        {/* Dynamic Badge indicating role */}
+        <div className={`mt-2 px-2.5 py-1 rounded-full border ${currentRole.bg} flex items-center gap-1.5`}>
+          <span className={`w-1.5 h-1.5 rounded-full bg-current ${currentRole.color}`} />
+          <span className={`text-[10px] font-black uppercase tracking-wider ${currentRole.color}`}>
+            {currentRole.label}
+          </span>
+        </div>
+
+        {/* PIN Indicators Dots */}
+        <div className="mt-8 mb-4 flex justify-center gap-4">
+          {[0, 1, 2, 3].map((index) => {
+            const hasValue = pin.length > index;
+            return (
+              <motion.div
+                key={index}
+                animate={hasValue ? { scale: 1.25, backgroundColor: '#34d399' } : { scale: 1, backgroundColor: '#1e293b' }}
+                transition={{ type: 'spring', stiffness: 300, damping: 20 }}
+                className={`w-4 h-4 rounded-full border ${hasValue ? 'border-emerald-400 shadow-sm shadow-emerald-500/50' : 'border-slate-800'}`}
+              />
+            );
+          })}
+        </div>
+
+        {/* Pin error messages */}
+        <div className="h-6 flex items-center justify-center">
+          <AnimatePresence mode="wait">
+            {error ? (
+              <motion.div 
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -5 }}
+                className="text-rose-400 text-xs font-bold flex items-center gap-1.5"
+              >
+                <AlertCircle className="w-3.5 h-3.5" />
+                <span>{error}</span>
+              </motion.div>
+            ) : isBiometricSuccess ? (
+              <motion.div 
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="text-emerald-400 text-xs font-bold flex items-center gap-1.5"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                <span>Desbloqueado con éxito...</span>
+              </motion.div>
+            ) : (
+              <p className="text-[10px] text-slate-500 font-medium uppercase tracking-wider">
+                Ingresa PIN o usa huella digital
+              </p>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Numeric Custom Pad */}
+        <div className="w-full grid grid-cols-3 gap-y-3 gap-x-4 px-4 mt-2">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
+            <button
+              key={num}
+              type="button"
+              onClick={() => handleKeyPress(num)}
+              className="aspect-square w-16 h-16 rounded-full bg-slate-900 hover:bg-slate-800 active:bg-slate-700/60 border border-slate-800/80 flex items-center justify-center text-xl font-black transition-all cursor-pointer mx-auto shadow-md"
+            >
+              {num}
+            </button>
+          ))}
+
+          {/* Delete key */}
+          <button
+            type="button"
+            onClick={handleDelete}
+            className="aspect-square w-16 h-16 rounded-full bg-slate-950 hover:bg-slate-900 border border-transparent flex items-center justify-center text-slate-400 active:text-white transition-all cursor-pointer mx-auto"
+          >
+            <Delete className="w-5 h-5" />
+          </button>
+
+          {/* 0 key */}
+          <button
+            type="button"
+            onClick={() => handleKeyPress('0')}
+            className="aspect-square w-16 h-16 rounded-full bg-slate-900 hover:bg-slate-800 active:bg-slate-700/60 border border-slate-800/80 flex items-center justify-center text-xl font-black transition-all cursor-pointer mx-auto shadow-md"
+          >
+            0
+          </button>
+
+          {/* Biometrics simulate touch fingerprint unlock button */}
+          <motion.button
+            type="button"
+            onClick={handleBiometricUnlock}
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            className="aspect-square w-16 h-16 rounded-full bg-emerald-950/30 border border-emerald-900/40 text-emerald-400 hover:bg-emerald-900/40 hover:text-emerald-300 flex items-center justify-center transition-all cursor-pointer mx-auto shadow-lg relative overflow-hidden"
+          >
+            <motion.div 
+              className="absolute inset-0 bg-emerald-400/20 rounded-full scale-0"
+              animate={isBiometricSuccess ? { scale: [1, 1.8], opacity: [1, 0] } : {}}
+              transition={{ duration: 0.5 }}
+            />
+            <Fingerprint className="w-7 h-7 animate-pulse" />
+          </motion.button>
+        </div>
+      </div>
+
+      {/* Footer Branding */}
+      <div className="w-full text-center py-4 z-10 border-t border-slate-900 max-w-sm">
+        <p className="text-[10px] text-slate-600 font-bold tracking-widest uppercase">
+          TControlPro Security Platform
+        </p>
+      </div>
+
+    </div>
+  );
+}

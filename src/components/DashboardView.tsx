@@ -1,0 +1,539 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { 
+  TrendingUp, 
+  Coins, 
+  DollarSign, 
+  Users, 
+  Truck, 
+  UserPlus, 
+  Key, 
+  Shield, 
+  Building2,
+  Calendar,
+  Layers,
+  ArrowRight,
+  UserCheck,
+  AlertTriangle
+} from 'lucide-react';
+import { 
+  BarChart, 
+  Bar, 
+  XAxis, 
+  YAxis, 
+  Tooltip, 
+  ResponsiveContainer, 
+  AreaChart, 
+  Area 
+} from 'recharts';
+import { RepartoDia, Tienda, UserAccount, UserRole, ConfigGeneral } from '../types';
+import { getTiendas, getConfig } from '../utils/storage';
+
+interface DashboardViewProps {
+  repartos: RepartoDia[];
+  tiendas: Tienda[];
+  onStartRepartoRedirect: () => void;
+  onAddStoreRedirect: () => void;
+  user: UserAccount | null;
+}
+
+export default function DashboardView({ 
+  repartos, 
+  tiendas, 
+  onStartRepartoRedirect, 
+  onAddStoreRedirect,
+  user
+}: DashboardViewProps) {
+  const [accounts, setAccounts] = useState<UserAccount[]>([]);
+  
+  // Create user form state
+  const [newUserNombre, setNewUserNombre] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserRole, setNewUserRole] = useState<UserRole>('repartidor');
+  const [newUserPin, setNewUserPin] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [userSuccessMessage, setUserSuccessMessage] = useState<string | null>(null);
+  const [userErrorMessage, setUserErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = localStorage.getItem('t_control_accounts');
+    if (saved) {
+      setAccounts(JSON.parse(saved));
+    }
+  }, []);
+
+  // Compute stats
+  const totalGeneralKg = repartos.reduce((acc, curr) => acc + (curr.totalGeneralKg || 0), 0);
+  const totalVenta = repartos.reduce((acc, curr) => acc + (curr.totalVentaPesos || 0), 0);
+  const totalCobrado = repartos.reduce((acc, curr) => acc + (curr.totalCobradoPesos || 0), 0);
+  const totalDeuda = repartos.reduce((acc, curr) => acc + (curr.totalDeudaPesos || 0), 0);
+
+  // Chart data: Daily sales (last 7 completed repartos)
+  const chartData = [...repartos]
+    .filter(r => r.completado)
+    .slice(0, 7)
+    .reverse()
+    .map(r => ({
+      fecha: new Date(r.fecha + 'T00:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }),
+      venta: r.totalVentaPesos,
+      cobrado: r.totalCobradoPesos,
+      kg: r.totalGeneralKg
+    }));
+
+  // Debts and top clients
+  const clientSummary: Record<string, { nombre: string; totalKg: number; totalVenta: number; totalDeuda: number }> = {};
+  
+  repartos.forEach(r => {
+    r.filas.forEach(f => {
+      const id = f.tiendaId || f.tiendaNombre;
+      if (!clientSummary[id]) {
+        clientSummary[id] = { nombre: f.tiendaNombre, totalKg: 0, totalVenta: 0, totalDeuda: 0 };
+      }
+      const kgNetos = Math.max(0, f.kgManana + f.kgTarde - f.cambios);
+      clientSummary[id].totalKg += kgNetos;
+      
+      const configObj = getConfig();
+      const pFrijol = configObj?.precioFrijolDefault ?? 18;
+      const pTotopos = configObj?.precioTotoposDefault ?? 30;
+      const pSalsas = configObj?.precioSalsasDefault ?? 20;
+
+      const fVenta = (kgNetos * f.precioBaseHistorico) + 
+                     (f.frijol * pFrijol) + 
+                     ((f.totopos || 0) * pTotopos) + 
+                     ((f.salsas || 0) * pSalsas) + 
+                     (f.otros || 0);
+
+      clientSummary[id].totalVenta += fVenta;
+      clientSummary[id].totalDeuda += Math.max(0, fVenta - f.pago);
+    });
+  });
+
+  const topDebts = Object.values(clientSummary)
+    .filter(c => c.totalDeuda > 1)
+    .sort((a, b) => b.totalDeuda - a.totalDeuda)
+    .slice(0, 5);
+
+  const topClients = Object.values(clientSummary)
+    .sort((a, b) => b.totalKg - a.totalKg)
+    .slice(0, 5);
+
+  const handleCreateUser = (e: React.FormEvent) => {
+    e.preventDefault();
+    setUserSuccessMessage(null);
+    setUserErrorMessage(null);
+
+    if (!newUserNombre || !newUserEmail || !newUserPin || !newUserPassword) {
+      setUserErrorMessage('Por favor completa todos los campos.');
+      return;
+    }
+
+    if (newUserPin.length !== 4) {
+      setUserErrorMessage('El PIN debe ser exactamente de 4 dígitos.');
+      return;
+    }
+
+    const emailExist = accounts.some(acc => acc.email.toLowerCase() === newUserEmail.toLowerCase());
+    const pinExist = accounts.some(acc => acc.pin === newUserPin);
+
+    if (emailExist) {
+      setUserErrorMessage('El correo electrónico ya está registrado.');
+      return;
+    }
+
+    if (pinExist) {
+      setUserErrorMessage('Este PIN ya está asignado a otro usuario. Elige otro PIN.');
+      return;
+    }
+
+    const newAcc: UserAccount = {
+      nombre: newUserNombre,
+      email: newUserEmail,
+      role: newUserRole,
+      pin: newUserPin,
+      passwordHash: newUserPassword,
+      tortilleria: user?.tortilleria || 'Tortillería TControlPro'
+    };
+
+    const updated = [...accounts, newAcc];
+    setAccounts(updated);
+    localStorage.setItem('t_control_accounts', JSON.stringify(updated));
+
+    setUserSuccessMessage(`¡Usuario creado! PIN de ${newUserNombre}: ${newUserPin}. Inicia sesión con PIN.`);
+    
+    // Clear form
+    setNewUserNombre('');
+    setNewUserEmail('');
+    setNewUserPin('');
+    setNewUserPassword('');
+  };
+
+  return (
+    <div className="space-y-6">
+      
+      {/* Title Header */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <h2 className="text-xl font-extrabold text-slate-950 dark:text-white uppercase tracking-tight">
+            📊 Centro de Control / Dashboard
+          </h2>
+          <p className="text-xs text-slate-500 font-medium font-mono">
+            Estadísticas consolidadas e indicador financiero
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button 
+            onClick={onStartRepartoRedirect}
+            className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-md shadow-emerald-950/25"
+          >
+            <Truck className="w-4 h-4" />
+            <span>Iniciar Venta / Reparto</span>
+          </button>
+          <button 
+            onClick={onAddStoreRedirect}
+            className="bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
+          >
+            <Building2 className="w-4 h-4" />
+            <span>Nuevo Cliente</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Corporate Dashboard Grid Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        
+        {/* Card 1: Total general KG */}
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+          <div className="flex justify-between items-start">
+            <span className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest">PRODUCTO ENTREGADO</span>
+            <div className="p-1.5 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 rounded-lg shrink-0">
+              <Layers className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3">
+            <h3 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">{totalGeneralKg.toFixed(1)} kg</h3>
+            <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold mt-1 uppercase tracking-wide">De venta total histórica</p>
+          </div>
+        </div>
+
+        {/* Card 2: Ventas totales */}
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+          <div className="flex justify-between items-start">
+            <span className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest">INGRESOS VENTAS</span>
+            <div className="p-1.5 bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 rounded-lg shrink-0">
+              <TrendingUp className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3">
+            <h3 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">${totalVenta.toFixed(2)}</h3>
+            <p className="text-[10px] text-blue-600 dark:text-blue-400 font-bold mt-1 uppercase tracking-wide">Monto facturado bruto</p>
+          </div>
+        </div>
+
+        {/* Card 3: Cobrado */}
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+          <div className="flex justify-between items-start">
+            <span className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest">EFECTIVO COBRADO</span>
+            <div className="p-1.5 bg-indigo-50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 rounded-lg shrink-0">
+              <Coins className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3">
+            <h3 className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight">${totalCobrado.toFixed(2)}</h3>
+            <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-bold mt-1 uppercase tracking-wide">Recuperación de efectivo</p>
+          </div>
+        </div>
+
+        {/* Card 4: Deuda pendiente */}
+        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm flex flex-col justify-between">
+          <div className="flex justify-between items-start">
+            <span className="text-[10px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest">DEUDA / SALDO</span>
+            <div className="p-1.5 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 rounded-lg shrink-0">
+              <AlertTriangle className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3">
+            <h3 className="text-2xl font-black text-rose-600 dark:text-rose-400 tracking-tight">${totalDeuda.toFixed(2)}</h3>
+            <p className="text-[10px] text-rose-600 dark:text-rose-400 font-bold mt-1 uppercase tracking-wide">Cuentas por cobrar activas</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Recharts Area Chart Block */}
+      <div className="bg-white dark:bg-slate-900 p-4 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-xs">
+        <div className="mb-4">
+          <h4 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">Flujo de Ventas vs Cobros Recientes</h4>
+          <p className="text-[10px] text-slate-400 font-medium">Comparativa de montos vendidos y cobrados por ruta cerrada</p>
+        </div>
+        <div className="h-64 w-full">
+          {chartData.length > 0 ? (
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <XAxis dataKey="fecha" stroke="#94a3b8" fontSize={10} tickLine={false} />
+                <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} />
+                <Tooltip 
+                  contentStyle={{ 
+                    backgroundColor: '#1e293b', 
+                    borderRadius: '12px', 
+                    border: '1px solid #334155', 
+                    color: '#fff',
+                    fontSize: '11px' 
+                  }} 
+                />
+                <Area type="monotone" dataKey="venta" stroke="#3b82f6" fillOpacity={0.08} fill="url(#colorVenta)" name="Venta ($)" strokeWidth={2.5} />
+                <Area type="monotone" dataKey="cobrado" stroke="#10b981" fillOpacity={0.08} fill="url(#colorCobrado)" name="Cobrado ($)" strokeWidth={2.5} />
+                <defs>
+                  <linearGradient id="colorVenta" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.2}/>
+                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
+                  </linearGradient>
+                  <linearGradient id="colorCobrado" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.2}/>
+                    <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
+                  </linearGradient>
+                </defs>
+              </AreaChart>
+            </ResponsiveContainer>
+          ) : (
+            <div className="h-full flex flex-col items-center justify-center text-slate-400 font-mono text-xs gap-1">
+              <span>Sin rutas cerradas registradas</span>
+              <span className="text-[10px] text-slate-500">Completa y archiva un reparto para visualizar gráficas.</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Double column block for Rankings and collections */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        
+        {/* Left Column: Top Debts (Cuentas por Cobrar) */}
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-xs flex flex-col">
+          <div className="mb-3.5">
+            <h4 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-rose-500" />
+              <span>Pendientes de Cobro Críticos</span>
+            </h4>
+            <p className="text-[10px] text-slate-400 font-medium">Clientes con mayor adeudo registrado en reparto</p>
+          </div>
+          
+          <div className="flex-1 divide-y divide-gray-100 dark:divide-slate-800 font-sans">
+            {topDebts.length > 0 ? (
+              topDebts.map((c, idx) => (
+                <div key={idx} className="py-2.5 flex justify-between items-center text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-rose-500 bg-rose-500/10 w-5 h-5 rounded-lg flex items-center justify-center font-bold">
+                      {idx + 1}
+                    </span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{c.nombre}</span>
+                  </div>
+                  <span className="font-mono font-extrabold text-rose-600 dark:text-rose-400">${c.totalDeuda.toFixed(2)}</span>
+                </div>
+              ))
+            ) : (
+              <div className="py-8 text-center font-mono text-[11px] text-slate-400">
+                ¡Excelente! No hay adeudos registrados
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right Column: Top Volume Clients */}
+        <div className="bg-white dark:bg-slate-900 p-5 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-xs flex flex-col">
+          <div className="mb-3.5">
+            <h4 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>Top 5 Clientes Mayoristas</span>
+            </h4>
+            <p className="text-[10px] text-slate-400 font-medium">Clientes con mayor volumen acumulado en kg</p>
+          </div>
+          
+          <div className="flex-1 divide-y divide-gray-100 dark:divide-slate-800">
+            {topClients.length > 0 ? (
+              topClients.map((c, idx) => (
+                <div key={idx} className="py-2.5 flex justify-between items-center text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[10px] text-emerald-600 bg-emerald-500/10 w-5 h-5 rounded-lg flex items-center justify-center font-bold">
+                      {idx + 1}
+                    </span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{c.nombre}</span>
+                  </div>
+                  <span className="font-mono font-extrabold text-slate-900 dark:text-white">{c.totalKg.toFixed(1)} kg</span>
+                </div>
+              ))
+            ) : (
+              <div className="py-8 text-center font-mono text-[11px] text-slate-400">
+                Registra ventas en reparto para ver el Top
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* USER REGISTRATION FORM & EMPLOYEE LIST (EL PROCESO "PRIMER USO") */}
+      <div className="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-xs">
+        <div className="mb-5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+          <div>
+            <h4 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+              <UserPlus className="w-4 h-4 text-emerald-600" />
+              <span>Registro de Personal y Choferes</span>
+            </h4>
+            <p className="text-[10px] text-slate-400 font-medium">Define cuentas, roles y códigos PIN de acceso instantáneo</p>
+          </div>
+          
+          <div className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 px-2.5 py-1 rounded-xl text-[10px] font-bold uppercase tracking-wider">
+            <Shield className="w-3.5 h-3.5 shrink-0" />
+            <span>Módulo Administrativo</span>
+          </div>
+        </div>
+
+        {/* Display feedback status messages */}
+        {userSuccessMessage && (
+          <div className="mb-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3 flex items-start gap-2 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
+            <UserCheck className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>{userSuccessMessage}</div>
+          </div>
+        )}
+
+        {userErrorMessage && (
+          <div className="mb-4 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3 flex items-start gap-2 text-rose-600 dark:text-rose-400 text-xs font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>{userErrorMessage}</div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* User addition Form */}
+          <form onSubmit={handleCreateUser} className="lg:col-span-5 space-y-3.5 bg-slate-50 dark:bg-slate-950/60 p-4 rounded-2xl border border-gray-100 dark:border-slate-850">
+            <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block">Registrar Nuevo Usuario</span>
+            
+            <div className="space-y-1">
+              <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Nombre Completo</label>
+              <input 
+                type="text" 
+                placeholder="Ej. Gabriel del Real" 
+                value={newUserNombre}
+                onChange={e => setNewUserNombre(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 transition-all font-medium"
+                required
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Correo Electrónico</label>
+              <input 
+                type="email" 
+                placeholder="repartidor@tcontrolpro.com" 
+                value={newUserEmail}
+                onChange={e => setNewUserEmail(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 transition-all font-medium"
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Rol / Cargo</label>
+                <select
+                  value={newUserRole}
+                  onChange={e => setNewUserRole(e.target.value as UserRole)}
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 transition-all font-bold"
+                >
+                  <option value="repartidor">Repartidor 🛒</option>
+                  <option value="produccion">Producción 🏭</option>
+                  <option value="cajero">Cajero POS 💰</option>
+                  <option value="administrador">Administrador 📊</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">PIN de Acceso (4 dígitos)</label>
+                <input 
+                  type="text" 
+                  maxLength={4} 
+                  pattern="[0-9]*" 
+                  placeholder="Ej. 5678" 
+                  value={newUserPin}
+                  onChange={e => {
+                    const clean = e.target.value.replace(/[^0-9]/g, '');
+                    setNewUserPin(clean);
+                  }}
+                  className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-center text-emerald-600 dark:text-emerald-400 font-extrabold tracking-widest focus:outline-none focus:border-emerald-500 transition-all"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Contraseña Temporal</label>
+              <input 
+                type="password" 
+                placeholder="Contraseña para primer acceso" 
+                value={newUserPassword}
+                onChange={e => setNewUserPassword(e.target.value)}
+                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500 transition-all"
+                required
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white py-2 px-3 rounded-xl text-xs font-bold transition-all shadow-md shadow-emerald-950/20 cursor-pointer flex items-center justify-center gap-1.5 mt-2"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Registrar y Asignar PIN</span>
+            </button>
+          </form>
+
+          {/* List of accounts registered */}
+          <div className="lg:col-span-7 flex flex-col justify-between">
+            <div className="space-y-2 flex-1">
+              <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block">Lista de Personal Activo</span>
+              
+              <div className="max-h-64 overflow-y-auto space-y-2 pr-1 divide-y divide-gray-50 dark:divide-slate-850">
+                {accounts.map((acc, idx) => {
+                  const roleBadge = acc.role === 'administrador' ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/30 dark:text-blue-400' :
+                                    acc.role === 'repartidor' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-400' :
+                                    acc.role === 'produccion' ? 'bg-orange-100 text-orange-800 dark:bg-orange-950/30 dark:text-orange-400' :
+                                    'bg-purple-100 text-purple-800 dark:bg-purple-950/30 dark:text-purple-400';
+
+                  return (
+                    <div key={idx} className="flex justify-between items-center py-2.5 text-xs">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-extrabold text-slate-800 dark:text-slate-100">{acc.nombre}</span>
+                          <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md ${roleBadge}`}>
+                            {acc.role}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">{acc.email}</div>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <div className="bg-slate-100 dark:bg-slate-950 border border-slate-200/50 dark:border-slate-800 px-2 py-1 rounded-lg text-center font-mono">
+                          <div className="text-[8px] text-slate-400 font-extrabold uppercase leading-none">PIN</div>
+                          <div className="text-[11px] font-black text-emerald-600 dark:text-emerald-400 tracking-wider mt-0.5">{acc.pin}</div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-4 p-3 bg-blue-500/5 rounded-xl border border-blue-500/10 text-[10px] text-slate-400 font-medium flex items-start gap-2">
+              <Key className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-slate-300 mb-0.5">Política de "Entrada Rápida" (Estilo WhatsApp):</p>
+                <span>Los empleados registrados aquí solo ingresarán su correo y contraseña en su primer acceso. A partir de entonces, TControlPro recordará la sesión y solo les solicitará su PIN numérico de 4 dígitos (o huella digital simulada) al iniciar el día.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  );
+}

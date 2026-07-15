@@ -1,0 +1,9 @@
+{
+  "appId": "com.tcontrolpro.app",
+  "appName": "TControlPro",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  }
+}

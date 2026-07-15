@@ -1,0 +1,528 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { 
+  Mail, 
+  Lock, 
+  User, 
+  Building2, 
+  ArrowRight, 
+  KeyRound, 
+  Wifi, 
+  WifiOff, 
+  ShieldCheck, 
+  AlertCircle,
+  HelpCircle
+} from 'lucide-react';
+import { getTiendas, getConfig } from '../utils/storage';
+import { registerWithEmail, loginWithEmail, loginWithGoogle } from '../lib/firebase';
+
+interface AuthScreenProps {
+  onSuccess: (userInfo: any) => void;
+  isOnline: boolean;
+}
+
+interface UserAccount {
+  email: string;
+  nombre: string;
+  tortilleria: string;
+  pin: string;
+  isGuest?: boolean;
+}
+
+export default function AuthScreen({ onSuccess, isOnline }: AuthScreenProps) {
+  const [isLogin, setIsLogin] = useState(true);
+  
+  // Fields state
+  const [email, setEmail] = useState('');
+  const [nombre, setNombre] = useState('');
+  const [tortilleria, setTortilleria] = useState('');
+  const [password, setPassword] = useState('');
+  const [pin, setPin] = useState('');
+  const [usePinLogin, setUsePinLogin] = useState(false);
+  
+  // UX states
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [registeredAccounts, setRegisteredAccounts] = useState<UserAccount[]>([]);
+
+  // Load cached accounts for offline login
+  useEffect(() => {
+    const loaded = localStorage.getItem('t_control_accounts');
+    if (loaded) {
+      setRegisteredAccounts(JSON.parse(loaded));
+    } else {
+      // Seed a default administrator/operator account for immediate convenience
+      const defaultAcc: UserAccount = {
+        email: 'admin@tcontrolpro.com',
+        nombre: 'Juan Carlos',
+        tortilleria: 'Tortillería La Mexicana',
+        pin: '1234'
+      };
+      localStorage.setItem('t_control_accounts', JSON.stringify([defaultAcc]));
+      setRegisteredAccounts([defaultAcc]);
+    }
+  }, []);
+
+  const handleGuestLogin = () => {
+    const guestUser = {
+      email: 'invitado@tcontrolpro.local',
+      nombre: 'Invitado',
+      tortilleria: 'Mi Tortillería Local',
+      isGuest: true,
+      role: 'administrador',
+      pin: '0000'
+    };
+    localStorage.setItem('t_control_logged_user', JSON.stringify(guestUser));
+    onSuccess(guestUser);
+  };
+
+  const handleGoogleLogin = async () => {
+    if (!isOnline) {
+      setError('Debes estar conectado a internet para iniciar sesión con Google.');
+      return;
+    }
+    setError(null);
+    setLoading(true);
+    try {
+      const userProfile = await loginWithGoogle();
+      
+      // Cache account locally so PIN works next time
+      const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== userProfile.email.toLowerCase());
+      const updated = [...filtered, userProfile];
+      setRegisteredAccounts(updated);
+      localStorage.setItem('t_control_accounts', JSON.stringify(updated));
+      localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
+      
+      onSuccess(userProfile);
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || 'Error al iniciar sesión con Google.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+
+    // 1. PIN Login path
+    if (isLogin && usePinLogin) {
+      if (!pin || pin.length !== 4) {
+        setError('El PIN de acceso debe tener exactamente 4 dígitos.');
+        setLoading(false);
+        return;
+      }
+
+      const account = registeredAccounts.find(acc => acc.pin === pin);
+      if (account) {
+        // Success login
+        localStorage.setItem('t_control_logged_user', JSON.stringify(account));
+        onSuccess(account);
+      } else {
+        setError('PIN incorrecto. Intenta de nuevo o ingresa con correo.');
+        setLoading(false);
+      }
+      return;
+    }
+
+    // 2. Standard Login path
+    if (isLogin) {
+      if (!email || !password) {
+        setError('Por favor completa todos los campos.');
+        setLoading(false);
+        return;
+      }
+
+      if (!isOnline) {
+        // Offline fallback login via local cache
+        const account = registeredAccounts.find(
+          acc => acc.email.toLowerCase().trim() === email.toLowerCase().trim()
+        );
+        if (account) {
+          localStorage.setItem('t_control_logged_user', JSON.stringify(account));
+          onSuccess(account);
+        } else {
+          setError('No hay ninguna sesión de este usuario guardada localmente. Conéctate a internet para iniciar sesión.');
+          setLoading(false);
+        }
+        return;
+      }
+
+      try {
+        const userProfile = await loginWithEmail(email, password);
+        
+        // Cache account locally
+        const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== email.toLowerCase().trim());
+        const updated = [...filtered, userProfile];
+        setRegisteredAccounts(updated);
+        localStorage.setItem('t_control_accounts', JSON.stringify(updated));
+        localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
+        
+        onSuccess(userProfile);
+      } catch (err: any) {
+        console.error(err);
+        setError('Credenciales inválidas o error de conexión. Comprueba tu correo y contraseña.');
+      } finally {
+        setLoading(false);
+      }
+    } 
+    // 3. Register path
+    else {
+      if (!email || !nombre || !tortilleria || !password) {
+        setError('Por favor completa todos los campos para el registro.');
+        setLoading(false);
+        return;
+      }
+
+      if (password.length < 6) {
+        setError('La contraseña debe tener al menos 6 caracteres.');
+        setLoading(false);
+        return;
+      }
+
+      if (!isOnline) {
+        setError('Debes estar conectado a internet para registrar una cuenta.');
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const userProfile = await registerWithEmail(email, password, nombre, tortilleria);
+        
+        // Cache account locally
+        const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== email.toLowerCase().trim());
+        const updated = [...filtered, userProfile];
+        setRegisteredAccounts(updated);
+        localStorage.setItem('t_control_accounts', JSON.stringify(updated));
+        localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
+        
+        // update config
+        try {
+          const currentConfig = getConfig();
+          if (currentConfig) {
+            currentConfig.nombreTortilleria = userProfile.tortilleria;
+            localStorage.setItem('tortilla_reparto_config', JSON.stringify(currentConfig));
+          }
+        } catch (e) {
+          console.warn(e);
+        }
+
+        alert(`¡Registro exitoso!\n\nTu PIN de acceso rápido asignado es: ${userProfile.pin}\n\nÚsalo para iniciar sesión más rápido desde tu celular.`);
+        onSuccess(userProfile);
+      } catch (err: any) {
+        console.error(err);
+        if (err.code === 'auth/email-already-in-use') {
+          setError('Este correo ya está registrado en el sistema.');
+        } else {
+          setError(err.message || 'Error durante el registro. Intenta de nuevo.');
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 relative overflow-hidden font-sans select-none">
+      
+      {/* Dynamic Ambient Background Glows */}
+      <div className="absolute -top-40 -left-40 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
+      
+      {/* Floating subtle grid pattern */}
+      <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff02_1px,transparent_1px),linear-gradient(to_bottom,#ffffff02_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none" />
+
+      {/* Main card panel */}
+      <motion.div 
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: 'easeOut' }}
+        className="w-full max-w-md bg-slate-900/60 border border-slate-800 backdrop-blur-xl rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10"
+      >
+        {/* Brand logo header */}
+        <div className="flex flex-col items-center text-center mb-8">
+          <div className="w-16 h-16 bg-gradient-to-tr from-emerald-600 to-emerald-400 p-3 rounded-2xl shadow-lg shadow-emerald-900/20 flex items-center justify-center mb-3">
+            <ShieldCheck className="w-9 h-9 text-white" />
+          </div>
+          <div className="flex flex-col items-center">
+            <h2 className="text-xl font-black tracking-tight text-white uppercase text-center leading-tight">
+              Sistema de Gestión
+            </h2>
+            <h3 className="text-emerald-500 font-extrabold text-xs uppercase tracking-widest mt-1">
+              de Reparto
+            </h3>
+          </div>
+          <p className="text-xs text-slate-400 mt-2">
+            {isLogin ? 'Acceso Seguro Corporativo' : 'Crea tu Cuenta Empresarial'}
+          </p>
+        </div>
+
+        {/* Offline Status indicator inside auth card */}
+        <div className="mb-5">
+          {isOnline ? (
+            <div className="flex items-center justify-center gap-1.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 py-2 px-3 rounded-xl text-xs font-semibold">
+              <Wifi className="w-4 h-4 shrink-0 animate-pulse" />
+              <span>Conexión Online Activa: Sincronización en la Nube</span>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center gap-1.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 py-2 px-3 rounded-xl text-xs font-semibold">
+              <WifiOff className="w-4 h-4 shrink-0" />
+              <span>Modo Offline: Iniciando sesión desde Memoria Local</span>
+            </div>
+          )}
+        </div>
+
+        {/* Error notification block */}
+        <AnimatePresence mode="wait">
+          {error && (
+            <motion.div 
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-5 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3 flex items-start gap-2.5 text-rose-400 text-xs"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="font-semibold">{error}</div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Dynamic Login Tabs (Only if Logging In) */}
+        {isLogin && (
+          <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl mb-6 border border-slate-800">
+            <button
+              type="button"
+              onClick={() => { setUsePinLogin(false); setError(null); }}
+              className={`py-2 px-3 text-xs font-bold rounded-lg transition-all ${!usePinLogin ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-400 hover:text-white'}`}
+            >
+              Contraseña
+            </button>
+            <button
+              type="button"
+              onClick={() => { setUsePinLogin(true); setError(null); }}
+              className={`py-2 px-3 text-xs font-bold rounded-lg transition-all ${usePinLogin ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-400 hover:text-white'}`}
+            >
+              PIN Rápido
+            </button>
+          </div>
+        )}
+
+        {/* Form elements */}
+        <form onSubmit={handleAuth} className="space-y-4">
+          
+          <AnimatePresence mode="popLayout">
+            {/* REGISTER EXTRA FIELDS */}
+            {!isLogin && (
+              <motion.div
+                key="register-fields"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2 }}
+                className="space-y-4 overflow-hidden"
+              >
+                {/* Full name */}
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Nombre Completo</label>
+                  <div className="relative">
+                    <User className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
+                    <input 
+                      type="text" 
+                      placeholder="Ej. Juan Carlos" 
+                      value={nombre}
+                      onChange={e => setNombre(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-medium"
+                      required
+                    />
+                  </div>
+                </div>
+
+                {/* Tortilleria Business Name */}
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Nombre de Tortillería</label>
+                  <div className="relative">
+                    <Building2 className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
+                    <input 
+                      type="text" 
+                      placeholder="Ej. Tortillería La Mexicana" 
+                      value={tortilleria}
+                      onChange={e => setTortilleria(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-medium"
+                      required
+                    />
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* standard Email login */}
+          {(!isLogin || !usePinLogin) && (
+            <div className="space-y-4">
+              {/* Email */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Correo Electrónico</label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
+                  <input 
+                    type="email" 
+                    placeholder="ejemplo@tcontrolpro.com" 
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-medium"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Password */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Contraseña</label>
+                <div className="relative">
+                  <Lock className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
+                  <input 
+                    type="password" 
+                    placeholder="••••••••" 
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-medium"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* PIN-based Login mode */}
+          {isLogin && usePinLogin && (
+            <div className="space-y-3 py-2">
+              <label className="block text-center text-xs font-bold tracking-wider text-slate-400 uppercase">Ingresa tu PIN de Acceso Rápido (4 dígitos)</label>
+              
+              <div className="flex justify-center">
+                <div className="relative w-48">
+                  <KeyRound className="absolute left-3 top-3.5 w-4 h-4 text-emerald-500" />
+                  <input 
+                    type="text" 
+                    pattern="[0-9]*" 
+                    maxLength={4} 
+                    placeholder="0000" 
+                    value={pin}
+                    onChange={e => {
+                      const val = e.target.value.replace(/[^0-9]/g, '');
+                      setPin(val);
+                    }}
+                    className="w-full text-center bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-lg font-black tracking-[1em] text-emerald-400 placeholder-slate-700 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="text-center text-[10px] text-slate-500 font-medium">
+                PIN de demostración pre-configurado: <strong className="text-slate-400">1234</strong>
+              </div>
+            </div>
+          )}
+
+          {/* Action button */}
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white py-3.5 px-4 rounded-xl text-sm font-extrabold tracking-wide flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-950/40 hover:shadow-emerald-600/10 transition-all disabled:opacity-50 mt-6"
+          >
+            {loading ? (
+              <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <>
+                <span>{isLogin ? 'Iniciar Sesión Corporativa' : 'Confirmar Registro e Iniciar'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
+          </button>
+
+          <div className="flex items-center justify-center my-4 text-[10px] font-bold text-slate-600 uppercase tracking-widest">
+            <span>— o también —</span>
+          </div>
+
+          <div className="space-y-3">
+            {/* Google Sign-In Button */}
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              disabled={loading}
+              className="w-full bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 border border-slate-300 py-3.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-all shadow-md disabled:opacity-50"
+            >
+              <svg className="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24">
+                <path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v3.92h6.61c-.29 1.5-1.14 2.78-2.4 3.63v3.01h3.87c2.26-2.08 3.66-5.14 3.66-8.79z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.97-1.08 7.96-2.91l-3.87-3.01c-1.08.72-2.45 1.16-4.09 1.16-3.15 0-5.81-2.13-6.76-5.01H1.31v3.1A12 12 0 0012 24z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.24 14.23A7.16 7.16 0 014.8 12c0-.79.13-1.57.38-2.31V6.59H1.31A11.94 11.94 0 000 12c0 1.92.45 3.74 1.31 5.41l3.93-3.18z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.96 1.19 15.24 0 12 0 7.31 0 3.32 2.69 1.31 6.59l3.93 3.18c.95-2.88 3.61-5.02 6.76-5.02z"
+                />
+              </svg>
+              <span>Continuar con Google</span>
+            </button>
+
+            {/* Guest Login Button */}
+            <button
+              type="button"
+              onClick={handleGuestLogin}
+              disabled={loading}
+              className="w-full bg-slate-800/80 hover:bg-slate-700/80 active:scale-[0.98] text-slate-200 border border-slate-700/60 py-3 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md disabled:opacity-50"
+            >
+              <span>Acceder como Invitado (Sin Registro)</span>
+            </button>
+          </div>
+        </form>
+
+        {/* Auth Toggle footer */}
+        <div className="mt-6 pt-5 border-t border-slate-800 text-center">
+          <button
+            type="button"
+            onClick={() => {
+              setIsLogin(!isLogin);
+              setError(null);
+            }}
+            className="text-xs text-slate-400 hover:text-emerald-400 transition-colors font-semibold"
+          >
+            {isLogin 
+              ? '¿No tienes una cuenta? Registra tu tortillería aquí' 
+              : '¿Ya estás registrado? Inicia sesión'
+            }
+          </button>
+        </div>
+
+        {/* Demo instructions */}
+        {isLogin && (
+          <div className="mt-4 p-3 bg-slate-950/60 rounded-xl border border-slate-800/40 text-[10px] text-slate-500 font-medium flex items-start gap-2">
+            <HelpCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-slate-400 mb-0.5">Acceso de Demostración:</p>
+              <ul className="list-disc list-inside space-y-0.5">
+                <li>Correo: <span className="font-mono text-slate-400">admin@tcontrolpro.com</span></li>
+                <li>Contraseña: <span className="font-mono text-slate-400">admin123</span></li>
+                <li>PIN rápido: <span className="font-mono text-slate-400">1234</span></li>
+              </ul>
+            </div>
+          </div>
+        )}
+      </motion.div>
+    </div>
+  );
+}

@@ -1,0 +1,9 @@
+{
+	"appId": "com.sistemareparto.app",
+	"appName": "Sistema de Gestion de Reparto",
+	"webDir": "dist",
+	"bundledWebRuntime": false,
+	"server": {
+		"androidScheme": "https"
+	}
+}
