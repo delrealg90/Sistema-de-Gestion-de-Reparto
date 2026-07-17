@@ -24,7 +24,10 @@ import {
   Store,
   Scale,
   Cloud,
-  CloudOff
+  CloudOff,
+  Eye,
+  Glasses,
+  Sun
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -229,6 +232,19 @@ export default function RepartoSheet({
   // State for store detailed touch modal
   const [tiendaSeleccionada, setTiendaSeleccionada] = useState<FilaReparto | null>(null);
 
+  // Reading Mode State for the client card details modal
+  const [modoLectura, setModoLectura] = useState<boolean>(() => {
+    return localStorage.getItem('reparto_modo_lectura') === 'true';
+  });
+
+  const toggleModoLectura = () => {
+    setModoLectura(prev => {
+      const newVal = !prev;
+      localStorage.setItem('reparto_modo_lectura', String(newVal));
+      return newVal;
+    });
+  };
+
   // State to control daily close confirmation modal
   const [showConfirmClose, setShowConfirmClose] = useState(false);
 
@@ -275,6 +291,174 @@ export default function RepartoSheet({
     : null;
   const ventaTotalModal = totalesFilaModal ? totalesFilaModal.totalVenta : 0;
   const esPagoExcesivo = tiendaSeleccionada ? (tiendaSeleccionada.pago > ventaTotalModal) : false;
+
+  // Reading mode helper styles
+  const textLabelClass = modoLectura
+    ? "text-sm sm:text-base font-black text-slate-500 uppercase tracking-wide transition-all"
+    : "text-xs font-bold text-gray-400 uppercase tracking-wider transition-all";
+
+  const textLabelRoseClass = modoLectura
+    ? "text-sm sm:text-base font-black text-rose-500 uppercase tracking-wide transition-all"
+    : "text-xs font-bold text-rose-400 uppercase tracking-wider transition-all";
+
+  const textValueClass = modoLectura
+    ? "text-xl sm:text-2xl font-mono font-black text-gray-900 transition-all"
+    : "text-sm font-mono font-bold text-gray-900 transition-all";
+
+  const textValueRoseClass = modoLectura
+    ? "text-xl sm:text-2xl font-mono font-black text-rose-600 transition-all"
+    : "text-sm font-mono font-bold text-rose-600 transition-all";
+
+  const btnGridClass = modoLectura
+    ? "py-5 sm:py-6 rounded-2xl text-xl sm:text-2xl font-extrabold flex items-center justify-center gap-1 min-h-[56px] transition-all cursor-pointer"
+    : "py-3.5 rounded-xl text-sm font-bold flex items-center justify-center gap-0.5 transition-all cursor-pointer";
+
+  const inputClass = modoLectura
+    ? "flex-1 min-w-0 bg-gray-50/50 border-2 border-gray-300 dark:border-slate-700 rounded-2xl px-5 py-4 text-center font-mono text-xl font-bold focus:ring-2 focus:ring-emerald-500 text-gray-900 dark:text-white transition-all"
+    : "flex-1 min-w-0 bg-gray-50/50 border border-gray-200/80 rounded-xl px-4 py-2.5 text-center font-mono text-sm transition-all";
+
+  const btnHelperClass = modoLectura
+    ? "bg-emerald-600 hover:bg-emerald-700 text-white font-black px-5 py-4 rounded-2xl text-lg flex items-center justify-center min-w-[56px] min-h-[56px] transition-all cursor-pointer"
+    : "bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2.5 rounded-xl text-xs flex items-center justify-center min-w-[42px] transition-all cursor-pointer";
+
+  const btnMedioKiloClass = modoLectura
+    ? "bg-teal-600 hover:bg-teal-700 text-white font-black px-4 py-4 rounded-2xl text-sm sm:text-base flex items-center justify-center gap-1.5 min-w-[120px] min-h-[56px] transition-all cursor-pointer"
+    : "bg-teal-600 hover:bg-teal-700 text-white font-bold px-2.5 py-2.5 rounded-xl text-[10px] flex items-center justify-center gap-1 min-w-[80px] transition-all cursor-pointer";
+
+  const btnMedioKiloMinusClass = modoLectura
+    ? "bg-rose-100 hover:bg-rose-200 text-rose-700 font-black px-4 py-4 rounded-2xl text-lg flex items-center justify-center min-w-[56px] min-h-[56px] transition-all cursor-pointer"
+    : "bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold px-2 py-2.5 rounded-xl text-xs flex items-center justify-center transition-all cursor-pointer";
+
+  const iconSizeClass = modoLectura ? "w-5 h-5" : "w-3.5 h-3.5";
+  const iconSizeSmallClass = modoLectura ? "w-4 h-4" : "w-3 h-3";
+
+  const frijolContainerClass = modoLectura
+    ? "space-y-4 p-6 bg-amber-500/10 dark:bg-amber-950/20 border-2 border-amber-300 dark:border-amber-800 rounded-3xl col-span-2 transition-all"
+    : "space-y-3 p-4 bg-amber-500/10 dark:bg-amber-950/20 border border-amber-200/50 dark:border-amber-900/30 rounded-2xl col-span-2 transition-all";
+
+  const frijolLabelClass = modoLectura
+    ? "text-base sm:text-lg font-black text-amber-905 dark:text-amber-400 uppercase tracking-wider block transition-all"
+    : "text-xs font-bold text-amber-800 dark:text-amber-400 uppercase tracking-wider block transition-all";
+
+  const frijolSubLabelClass = modoLectura
+    ? "text-xs sm:text-sm font-extrabold text-gray-600 dark:text-slate-300 uppercase transition-all"
+    : "text-[11px] font-bold text-gray-500 dark:text-slate-400 uppercase transition-all";
+
+  const frijolSubLabelRoseClass = modoLectura
+    ? "text-xs sm:text-sm font-extrabold text-rose-600 dark:text-rose-400 uppercase transition-all"
+    : "text-[11px] font-bold text-gray-500 dark:text-slate-400 uppercase text-rose-500 transition-all";
+
+  const frijolValueClass = modoLectura
+    ? "text-lg sm:text-xl font-mono font-black text-amber-800 dark:text-amber-300 transition-all"
+    : "text-xs font-mono font-bold text-amber-700 dark:text-amber-400 transition-all";
+
+  const frijolValueRoseClass = modoLectura
+    ? "text-lg sm:text-xl font-mono font-black text-rose-700 dark:text-rose-400 transition-all"
+    : "text-xs font-mono font-bold text-rose-600 dark:text-rose-400 transition-all";
+
+  const frijolBtnClass = modoLectura
+    ? "bg-white dark:bg-slate-900 border-2 border-gray-300 dark:border-slate-700 w-14 h-14 rounded-2xl flex items-center justify-center font-black text-2xl text-gray-800 dark:text-slate-200 cursor-pointer transition-all"
+    : "bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 w-9 h-9 rounded-lg flex items-center justify-center font-bold text-gray-700 dark:text-slate-300 animate-none cursor-pointer transition-all";
+
+  const frijolBtnPlusClass = modoLectura
+    ? "bg-amber-500 text-white w-14 h-14 rounded-2xl flex items-center justify-center font-black text-2xl cursor-pointer transition-all"
+    : "bg-amber-500 text-white w-9 h-9 rounded-lg flex items-center justify-center font-bold cursor-pointer transition-all";
+
+  const frijolInputClass = modoLectura
+    ? "flex-1 text-center bg-white dark:bg-slate-950 font-mono text-lg sm:text-xl font-black rounded-2xl h-14 border-2 border-gray-300 dark:border-slate-700 dark:text-slate-100 focus:outline-none transition-all"
+    : "flex-1 text-center bg-white dark:bg-slate-950 font-mono text-xs font-semibold rounded-lg h-9 border border-gray-200/80 dark:border-slate-800 dark:text-slate-100 focus:outline-none transition-all";
+
+  const mermaBtnPlusClass = modoLectura
+    ? "bg-rose-500 text-white w-14 h-14 rounded-2xl flex items-center justify-center font-black text-2xl cursor-pointer transition-all"
+    : "bg-rose-500 text-white w-9 h-9 rounded-lg flex items-center justify-center font-bold cursor-pointer transition-all";
+
+  const itemLabelClass = modoLectura
+    ? "text-xs sm:text-sm font-extrabold text-gray-600 dark:text-slate-300 uppercase transition-all"
+    : "text-[11px] font-bold text-gray-400 dark:text-slate-500 uppercase transition-all";
+
+  const itemValueClass = (color: string) => modoLectura
+    ? `text-sm sm:text-base font-mono font-black ${color} transition-all`
+    : `text-xs font-mono font-bold ${color} transition-all`;
+
+  const itemBtnMinusClass = modoLectura
+    ? "bg-gray-50 dark:bg-slate-900 border-2 border-gray-300 dark:border-slate-700 w-14 h-14 rounded-2xl flex items-center justify-center font-black text-2xl text-gray-800 dark:text-slate-300 cursor-pointer transition-all"
+    : "bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 w-10 h-10 rounded-lg flex items-center justify-center font-bold text-gray-700 dark:text-slate-300 cursor-pointer transition-all";
+
+  const itemInputClass = modoLectura
+    ? "flex-1 text-center bg-gray-50 dark:bg-slate-950 font-mono text-lg sm:text-xl font-black rounded-2xl h-14 border-2 border-gray-300 dark:border-slate-100 focus:outline-none transition-all"
+    : "flex-1 text-center bg-gray-50 dark:bg-slate-950 font-mono text-sm font-semibold rounded-lg h-10 border border-gray-200 dark:border-slate-800 dark:text-slate-100 focus:outline-none transition-all";
+
+  const itemBtnPlusClass = (bg: string, text: string, border: string) => modoLectura
+    ? `${bg} ${text} ${border} border-2 w-14 h-14 rounded-2xl flex items-center justify-center font-black text-2xl cursor-pointer transition-all`
+    : `${bg} ${text} ${border} w-10 h-10 rounded-lg flex items-center justify-center font-bold cursor-pointer transition-all`;
+
+  const otrosInputClass = modoLectura
+    ? "w-full bg-gray-50 dark:bg-slate-950 border-2 border-gray-300 dark:border-slate-700 rounded-2xl pl-10 pr-4 py-4 font-mono text-lg font-black dark:text-slate-200 h-14 focus:outline-none transition-all"
+    : "w-full bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 rounded-lg pl-7 pr-3 py-2 font-mono text-xs dark:text-slate-200 h-10 focus:outline-none focus:ring-1 focus:ring-emerald-500 transition-all";
+
+  const otrosSignClass = modoLectura
+    ? "absolute left-4 top-3.5 text-gray-500 dark:text-slate-400 text-lg font-black transition-all"
+    : "absolute left-3 top-2 text-gray-400 dark:text-slate-500 text-sm font-semibold transition-all";
+
+  const notasContainerClass = modoLectura
+    ? "space-y-3 bg-slate-50/50 dark:bg-slate-900/40 p-6 rounded-3xl border-2 border-slate-200 dark:border-slate-800 transition-all"
+    : "space-y-2 bg-slate-50/50 dark:bg-slate-900/40 p-4 rounded-2xl border border-slate-100 dark:border-slate-800 transition-all";
+
+  const notasLabelClass = modoLectura
+    ? "text-sm sm:text-base font-black text-slate-500 uppercase tracking-wide block transition-all"
+    : "text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider block transition-all";
+
+  const notasTextareaClass = modoLectura
+    ? "w-full bg-white dark:bg-slate-950 border-2 border-gray-300 dark:border-slate-700 rounded-2xl px-5 py-4 text-base sm:text-lg text-gray-800 dark:text-slate-100 focus:outline-none transition-all"
+    : "w-full bg-white dark:bg-slate-950 border border-gray-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-gray-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all";
+
+  const notasSurgClass = modoLectura
+    ? "text-xs sm:text-sm bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-600 font-bold transition-colors cursor-pointer select-none transition-all"
+    : "text-[10px] bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-2 py-1 rounded-md border border-slate-200/60 dark:border-slate-700 transition-colors cursor-pointer select-none transition-all";
+
+  const paymentContainerClass = modoLectura
+    ? "bg-slate-50 rounded-3xl p-6 space-y-5 border-2 border-slate-200 transition-all"
+    : "bg-slate-50 rounded-2xl p-4 space-y-4 border border-slate-100 transition-all";
+
+  const paymentTitleClass = modoLectura
+    ? "flex justify-between items-center text-base sm:text-lg font-black text-slate-700 transition-all"
+    : "flex justify-between items-center text-sm font-bold text-slate-700 transition-all";
+
+  const paymentTitleValueClass = modoLectura
+    ? "font-mono text-2xl sm:text-3xl font-black text-slate-950 transition-all"
+    : "font-mono text-lg text-slate-900 transition-all";
+
+  const paymentBtnCobradoClass = modoLectura
+    ? "bg-emerald-600 text-white font-black py-4 sm:py-5 rounded-2xl flex items-center justify-center gap-2 shadow-md text-base active:scale-95 cursor-pointer transition-all"
+    : "bg-emerald-600 text-white font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-xs text-xs active:scale-95 cursor-pointer transition-all";
+
+  const paymentBtnDebeClass = modoLectura
+    ? "bg-rose-100 text-rose-800 font-black py-4 sm:py-5 rounded-2xl flex items-center justify-center gap-2 text-base active:scale-95 cursor-pointer transition-all"
+    : "bg-rose-100 text-rose-800 font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 text-xs active:scale-95 cursor-pointer transition-all";
+
+  const paymentInputSignClass = modoLectura
+    ? "absolute left-5 top-4 text-xl font-black transition-colors transition-all"
+    : "absolute left-3.5 top-3 font-bold transition-colors transition-all";
+
+  const paymentInputClass = modoLectura
+    ? `w-full bg-white border-2 transition-all focus:outline-none rounded-2xl pl-10 pr-5 py-4 font-mono text-lg sm:text-xl font-black ${
+        esPagoExcesivo 
+          ? 'border-rose-500 focus:border-rose-600 text-rose-800 bg-rose-50/50' 
+          : 'border-gray-300 focus:border-emerald-500 text-emerald-800'
+      }`
+    : `w-full bg-white border transition-all focus:outline-none rounded-xl pl-8 pr-4 py-3 font-mono text-sm font-semibold ${
+        esPagoExcesivo 
+          ? 'border-rose-500 focus:border-rose-600 text-rose-800 bg-rose-50/50' 
+          : 'border-gray-200 focus:border-emerald-500 text-emerald-800'
+      }`;
+
+  const footerBtnCancelClass = modoLectura
+    ? "bg-white border-2 border-gray-300 text-gray-700 font-extrabold py-4 sm:py-5 px-6 rounded-2xl text-base hover:bg-gray-100 transition-all"
+    : "bg-white border border-gray-200 text-gray-700 font-semibold py-3 px-4 rounded-xl text-sm hover:bg-gray-100 transition-colors";
+
+  const footerBtnSaveClass = modoLectura
+    ? "bg-emerald-600 hover:bg-emerald-700 text-white font-black py-4 sm:py-5 px-6 rounded-2xl text-base sm:text-lg flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition-all cursor-pointer"
+    : "bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition-all cursor-pointer";
 
   // Handle store field changes
   const updateFila = (tiendaId: string, updates: Partial<FilaReparto>) => {
@@ -855,7 +1039,7 @@ export default function RepartoSheet({
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 220 }}
-              className="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md max-h-[92vh] sm:max-h-auto overflow-y-auto shadow-xl z-10 relative flex flex-col"
+              className={`bg-white rounded-t-3xl sm:rounded-2xl w-full max-h-[92vh] sm:max-h-auto overflow-y-auto shadow-xl z-10 relative flex flex-col transition-all duration-300 ${modoLectura ? 'sm:max-w-lg md:max-w-xl' : 'sm:max-w-md'}`}
               id="modal-ajuste-tienda"
             >
               {/* Drawer Top Handle (Mobile) */}
@@ -864,67 +1048,82 @@ export default function RepartoSheet({
               {/* Title & Store Info */}
               <div className="px-6 py-4 border-b border-gray-100 flex items-start justify-between shrink-0">
                 <div>
-                  <h3 className="text-lg font-bold text-gray-900">{tiendaSeleccionada.tiendaNombre}</h3>
-                  <div className="flex flex-col gap-1 mt-0.5">
-                    <p className="text-xs text-gray-500">Ajuste de entrega y cobro</p>
-                    <div className="flex items-center gap-1.5">
+                  <h3 className={`font-bold text-gray-900 transition-all ${modoLectura ? 'text-2xl sm:text-3xl font-black' : 'text-lg'}`}>{tiendaSeleccionada.tiendaNombre}</h3>
+                  <div className="flex flex-col gap-1 mt-1">
+                    <p className={`text-gray-500 transition-all ${modoLectura ? 'text-sm sm:text-base font-semibold' : 'text-xs'}`}>Ajuste de entrega y cobro</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {isOnline ? (
-                        <span className="inline-flex items-center gap-1 text-[9px] font-extrabold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-100/50">
-                          <Cloud className="w-3 h-3 text-emerald-500" />
+                        <span className={`inline-flex items-center gap-1 font-extrabold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-100/50 transition-all ${modoLectura ? 'text-[11px] px-2 py-1' : 'text-[9px]'}`}>
+                          <Cloud className={iconSizeSmallClass} />
                           <span>CONEXIÓN ACTIVA (NUBE)</span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-[9px] font-extrabold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-100/50">
-                          <CloudOff className="w-3 h-3 text-amber-500" />
+                        <span className={`inline-flex items-center gap-1 font-extrabold text-amber-600 bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-100/50 transition-all ${modoLectura ? 'text-[11px] px-2 py-1' : 'text-[9px]'}`}>
+                          <CloudOff className={iconSizeSmallClass} />
                           <span>SIN CONEXIÓN (LOCAL)</span>
                         </span>
                       )}
                       {tiendaSeleccionada.lastSyncedAt && (
-                        <span className="text-[9px] text-gray-400 font-mono font-bold">
+                        <span className={`text-gray-400 font-mono font-bold transition-all ${modoLectura ? 'text-[11px]' : 'text-[9px]'}`}>
                           Sinc: {new Date(tiendaSeleccionada.lastSyncedAt).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       )}
                     </div>
                   </div>
                 </div>
-                <div className="bg-gray-50 text-gray-500 text-xs px-2.5 py-1 rounded-md font-semibold self-start">
-                  ${tiendaSeleccionada.precioBaseHistorico}/kg
+                <div className="flex flex-col items-end gap-2 shrink-0">
+                  <div className={`bg-gray-50 text-gray-500 rounded-md font-semibold self-end transition-all ${modoLectura ? 'text-base px-3 py-1.5' : 'text-xs px-2.5 py-1'}`}>
+                    ${tiendaSeleccionada.precioBaseHistorico}/kg
+                  </div>
+                  {/* MODULO TOGGLE MODO LECTURA */}
+                  <button
+                    type="button"
+                    onClick={toggleModoLectura}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold transition-all border shrink-0 cursor-pointer ${
+                      modoLectura
+                        ? 'bg-amber-500 border-amber-500 text-white shadow-md animate-pulse'
+                        : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50 shadow-xs'
+                    }`}
+                  >
+                    {modoLectura ? <Sun className="w-3.5 h-3.5" /> : <Glasses className="w-3.5 h-3.5" />}
+                    <span>Modo Lectura: {modoLectura ? 'SÍ' : 'NO'}</span>
+                  </button>
                 </div>
               </div>
 
               {/* Touch Body */}
-              <div className="p-6 space-y-6 overflow-y-auto flex-1">
+              <div className={`p-6 overflow-y-auto flex-1 ${modoLectura ? 'space-y-8' : 'space-y-6'}`}>
                 
                 {/* A. KG MAÑANA */}
-                <div className="space-y-2">
+                <div className={modoLectura ? "space-y-3" : "space-y-2"}>
                   <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Kg Mañana (Tortilla)</span>
-                    <span className="text-sm font-mono font-bold text-gray-900">{tiendaSeleccionada.kgManana} kg</span>
+                    <span className={textLabelClass}>Kg Mañana (Tortilla)</span>
+                    <span className={textValueClass}>{tiendaSeleccionada.kgManana} kg</span>
                   </div>
                   <div className="grid grid-cols-4 gap-2">
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: Math.max(0, prev.kgManana - 5) } : null)}
-                      className="bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold py-3.5 rounded-xl border border-gray-100 flex items-center justify-center gap-0.5"
+                      className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center gap-0.5 ${btnGridClass}`}
                     >
-                      <Minus className="w-3 h-3" />5
+                      <Minus className={iconSizeSmallClass} />5
                     </button>
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: Math.max(0, prev.kgManana - 1) } : null)}
-                      className="bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold py-3.5 rounded-xl border border-gray-100 flex items-center justify-center"
+                      className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center ${btnGridClass}`}
                     >
-                      <Minus className="w-3.5 h-3.5" />
+                      <Minus className={iconSizeClass} />
                     </button>
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: prev.kgManana + 1 } : null)}
-                      className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold py-3.5 rounded-xl border border-emerald-100/50 flex items-center justify-center"
+                      className={`bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-100/50 flex items-center justify-center ${btnGridClass}`}
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className={iconSizeClass} />
                     </button>
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: prev.kgManana + 5 } : null)}
-                      className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold py-3.5 rounded-xl border border-emerald-100/50 flex items-center justify-center gap-0.5"
+                      className={`bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-100/50 flex items-center justify-center gap-0.5 ${btnGridClass}`}
                     >
-                      <Plus className="w-3 h-3" />5
+                      <Plus className={iconSizeSmallClass} />5
                     </button>
                   </div>
                   {/* Manual input override */}
@@ -938,27 +1137,27 @@ export default function RepartoSheet({
                         setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: isNaN(v) ? 0 : v } : null);
                       }}
                       placeholder="Otro pesaje manual..."
-                      className="flex-1 min-w-0 bg-gray-50/50 border border-gray-200/80 rounded-xl px-4 py-2.5 text-center font-mono text-sm"
+                      className={inputClass}
                     />
                     <div className="flex gap-1 shrink-0 items-center">
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: (prev.kgManana || 0) + 1 } : null)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2.5 rounded-xl text-xs flex items-center justify-center min-w-[42px]"
+                        className={btnHelperClass}
                       >
                         +1
                       </button>
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: (prev.kgManana || 0) + 5 } : null)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2.5 rounded-xl text-xs flex items-center justify-center min-w-[42px]"
+                        className={btnHelperClass}
                       >
                         +5
                       </button>
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: (prev.kgManana || 0) + 10 } : null)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2.5 rounded-xl text-xs flex items-center justify-center min-w-[42px]"
+                        className={btnHelperClass}
                       >
                         +10
                       </button>
@@ -967,7 +1166,7 @@ export default function RepartoSheet({
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: (prev.mediosKilos || 0) + 1 } : null)}
-                        className="bg-teal-600 hover:bg-teal-700 text-white font-bold px-2.5 py-2.5 rounded-xl text-[10px] flex items-center justify-center gap-1 min-w-[80px]"
+                        className={btnMedioKiloClass}
                         title="Añadir paquete de medio kilo"
                       >
                         +1 Paq ½ kg ({tiendaSeleccionada.mediosKilos || 0})
@@ -976,7 +1175,7 @@ export default function RepartoSheet({
                         <button 
                           type="button"
                           onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: Math.max(0, (prev.mediosKilos || 0) - 1) } : null)}
-                          className="bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold px-2 py-2.5 rounded-xl text-xs flex items-center justify-center"
+                          className={btnMedioKiloMinusClass}
                           title="Restar paquete de medio kilo"
                         >
                           -1
@@ -987,35 +1186,35 @@ export default function RepartoSheet({
                 </div>
 
                 {/* B. KG TARDE */}
-                <div className="space-y-2">
+                <div className={modoLectura ? "space-y-3" : "space-y-2"}>
                   <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Kg Tarde (Tortilla)</span>
-                    <span className="text-sm font-mono font-bold text-gray-900">{tiendaSeleccionada.kgTarde} kg</span>
+                    <span className={textLabelClass}>Kg Tarde (Tortilla)</span>
+                    <span className={textValueClass}>{tiendaSeleccionada.kgTarde} kg</span>
                   </div>
                   <div className="grid grid-cols-4 gap-2">
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: Math.max(0, prev.kgTarde - 5) } : null)}
-                      className="bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold py-3.5 rounded-xl border border-gray-100 flex items-center justify-center gap-0.5"
+                      className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center gap-0.5 ${btnGridClass}`}
                     >
-                      <Minus className="w-3 h-3" />5
+                      <Minus className={iconSizeSmallClass} />5
                     </button>
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: Math.max(0, prev.kgTarde - 1) } : null)}
-                      className="bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold py-3.5 rounded-xl border border-gray-100 flex items-center justify-center"
+                      className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center ${btnGridClass}`}
                     >
-                      <Minus className="w-3.5 h-3.5" />
+                      <Minus className={iconSizeClass} />
                     </button>
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: prev.kgTarde + 1 } : null)}
-                      className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold py-3.5 rounded-xl border border-emerald-100/50 flex items-center justify-center"
+                      className={`bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-100/50 flex items-center justify-center ${btnGridClass}`}
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className={iconSizeClass} />
                     </button>
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: prev.kgTarde + 5 } : null)}
-                      className="bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold py-3.5 rounded-xl border border-emerald-100/50 flex items-center justify-center gap-0.5"
+                      className={`bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-100/50 flex items-center justify-center gap-0.5 ${btnGridClass}`}
                     >
-                      <Plus className="w-3 h-3" />5
+                      <Plus className={iconSizeSmallClass} />5
                     </button>
                   </div>
                   <div className="flex gap-2">
@@ -1028,27 +1227,27 @@ export default function RepartoSheet({
                         setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: isNaN(v) ? 0 : v } : null);
                       }}
                       placeholder="Otro pesaje manual..."
-                      className="flex-1 min-w-0 bg-gray-50/50 border border-gray-200/80 rounded-xl px-4 py-2.5 text-center font-mono text-sm"
+                      className={inputClass}
                     />
                     <div className="flex gap-1 shrink-0 items-center">
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: (prev.kgTarde || 0) + 1 } : null)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2.5 rounded-xl text-xs flex items-center justify-center min-w-[42px]"
+                        className={btnHelperClass}
                       >
                         +1
                       </button>
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: (prev.kgTarde || 0) + 5 } : null)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2.5 rounded-xl text-xs flex items-center justify-center min-w-[42px]"
+                        className={btnHelperClass}
                       >
                         +5
                       </button>
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: (prev.kgTarde || 0) + 10 } : null)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2.5 rounded-xl text-xs flex items-center justify-center min-w-[42px]"
+                        className={btnHelperClass}
                       >
                         +10
                       </button>
@@ -1057,7 +1256,7 @@ export default function RepartoSheet({
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: (prev.mediosKilos || 0) + 1 } : null)}
-                        className="bg-teal-600 hover:bg-teal-700 text-white font-bold px-2.5 py-2.5 rounded-xl text-[10px] flex items-center justify-center gap-1 min-w-[80px]"
+                        className={btnMedioKiloClass}
                         title="Añadir paquete de medio kilo"
                       >
                         +1 Paq ½ kg ({tiendaSeleccionada.mediosKilos || 0})
@@ -1066,7 +1265,7 @@ export default function RepartoSheet({
                         <button 
                           type="button"
                           onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: Math.max(0, (prev.mediosKilos || 0) - 1) } : null)}
-                          className="bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold px-2 py-2.5 rounded-xl text-xs flex items-center justify-center"
+                          className={btnMedioKiloMinusClass}
                           title="Restar paquete de medio kilo"
                         >
                           -1
@@ -1077,57 +1276,57 @@ export default function RepartoSheet({
                 </div>
 
                 {/* C. CAMBIOS / MERMA */}
-                <div className="space-y-2">
+                <div className={modoLectura ? "space-y-3" : "space-y-2"}>
                   <div className="flex justify-between items-center">
-                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wider text-rose-500">Cambios / Merma (Kg)</span>
-                    <span className="text-sm font-mono font-bold text-rose-600">{tiendaSeleccionada.cambios} kg</span>
+                    <span className={textLabelRoseClass}>Cambios / Merma (Kg)</span>
+                    <span className={textValueRoseClass}>{tiendaSeleccionada.cambios} kg</span>
                   </div>
                   <div className="grid grid-cols-4 gap-2">
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, cambios: Math.max(0, prev.cambios - 5) } : null)}
-                      className="bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold py-2 rounded-xl border border-gray-100 flex items-center justify-center"
+                      className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center ${btnGridClass}`}
                     >
                       -5
                     </button>
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, cambios: Math.max(0, prev.cambios - 1) } : null)}
-                      className="bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold py-2 rounded-xl border border-gray-100 flex items-center justify-center"
+                      className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center ${btnGridClass}`}
                     >
                       -1
                     </button>
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, cambios: prev.cambios + 1 } : null)}
-                      className="bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold py-2 rounded-xl border border-rose-100 flex items-center justify-center"
+                      className={`bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold border border-rose-100 flex items-center justify-center ${btnGridClass}`}
                     >
                       +1
                     </button>
                     <button 
                       onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, cambios: prev.cambios + 5 } : null)}
-                      className="bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold py-2 rounded-xl border border-rose-100 flex items-center justify-center"
+                      className={`bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold border border-rose-100 flex items-center justify-center ${btnGridClass}`}
                     >
                       +5
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className={modoLectura ? "grid grid-cols-2 gap-6" : "grid grid-cols-2 gap-4"}>
                   {/* D. SECCION FRIJOL (ENTREGA + MERMA UNIFICADA) */}
-                  <div className="space-y-3 p-4 bg-amber-500/10 dark:bg-amber-950/20 border border-amber-200/50 dark:border-amber-900/30 rounded-2xl col-span-2">
-                    <span className="text-xs font-bold text-amber-800 dark:text-amber-400 uppercase tracking-wider block">
+                  <div className={frijolContainerClass}>
+                    <span className={frijolLabelClass}>
                       Registro de Frijol
                     </span>
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className={modoLectura ? "grid grid-cols-2 gap-6" : "grid grid-cols-2 gap-4"}>
                       {/* Entregado */}
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
-                          <span className="text-[11px] font-bold text-gray-500 dark:text-slate-400 uppercase">Entregado</span>
-                          <span className="text-xs font-mono font-bold text-amber-700 dark:text-amber-400">{tiendaSeleccionada.frijol} pz</span>
+                          <span className={frijolSubLabelClass}>Entregado</span>
+                          <span className={frijolValueClass}>{tiendaSeleccionada.frijol} pz</span>
                         </div>
                         <div className="flex items-center gap-1.5">
                           <button 
                             type="button"
                             onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, frijol: Math.max(0, prev.frijol - 1) } : null)}
-                            className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 w-9 h-9 rounded-lg flex items-center justify-center font-bold text-gray-700 dark:text-slate-300 animate-none cursor-pointer"
+                            className={frijolBtnClass}
                           >
                             -
                           </button>
@@ -1138,12 +1337,12 @@ export default function RepartoSheet({
                               const v = parseInt(e.target.value);
                               setTiendaSeleccionada(prev => prev ? { ...prev, frijol: isNaN(v) ? 0 : v } : null);
                             }}
-                            className="flex-1 text-center bg-white dark:bg-slate-950 font-mono text-xs font-semibold rounded-lg h-9 border border-gray-200/80 dark:border-slate-800 dark:text-slate-100 focus:outline-none"
+                            className={frijolInputClass}
                           />
                           <button 
                             type="button"
                             onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, frijol: prev.frijol + 1 } : null)}
-                            className="bg-amber-500 text-white w-9 h-9 rounded-lg flex items-center justify-center font-bold cursor-pointer"
+                            className={frijolBtnPlusClass}
                           >
                             +
                           </button>
@@ -1151,16 +1350,16 @@ export default function RepartoSheet({
                       </div>
 
                       {/* Merma Frijol */}
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <div className="flex justify-between items-center">
-                          <span className="text-[11px] font-bold text-gray-500 dark:text-slate-400 uppercase text-rose-500">Merma / Devuelto</span>
-                          <span className="text-xs font-mono font-bold text-rose-600 dark:text-rose-400">{tiendaSeleccionada.mermaFrijol || 0} pz</span>
+                          <span className={frijolSubLabelRoseClass}>Merma / Devuelto</span>
+                          <span className={frijolValueRoseClass}>{tiendaSeleccionada.mermaFrijol || 0} pz</span>
                         </div>
                         <div className="flex items-center gap-1.5">
                           <button 
                             type="button"
                             onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mermaFrijol: Math.max(0, (prev.mermaFrijol || 0) - 1) } : null)}
-                            className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800 w-9 h-9 rounded-lg flex items-center justify-center font-bold text-gray-700 dark:text-slate-300 cursor-pointer"
+                            className={frijolBtnClass}
                           >
                             -
                           </button>
@@ -1171,12 +1370,12 @@ export default function RepartoSheet({
                               const v = parseInt(e.target.value);
                               setTiendaSeleccionada(prev => prev ? { ...prev, mermaFrijol: isNaN(v) ? 0 : v } : null);
                             }}
-                            className="flex-1 text-center bg-white dark:bg-slate-950 font-mono text-xs font-semibold rounded-lg h-9 border border-gray-200/80 dark:border-slate-800 dark:text-slate-100 focus:outline-none"
+                            className={frijolInputClass}
                           />
                           <button 
                             type="button"
                             onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mermaFrijol: (prev.mermaFrijol || 0) + 1 } : null)}
-                            className="bg-rose-500 text-white w-9 h-9 rounded-lg flex items-center justify-center font-bold cursor-pointer"
+                            className={mermaBtnPlusClass}
                           >
                             +
                           </button>
@@ -1188,14 +1387,14 @@ export default function RepartoSheet({
                   {/* TOTOPOS QUANTITY */}
                   <div className="space-y-2">
                     <div className="flex justify-between items-center">
-                      <span className="text-[11px] font-bold text-gray-400 dark:text-slate-500 uppercase">Totopos (Bolsas)</span>
-                      <span className="text-xs font-mono font-bold text-orange-600 dark:text-orange-400">{tiendaSeleccionada.totopos || 0} pz</span>
+                      <span className={itemLabelClass}>Totopos (Bolsas)</span>
+                      <span className={itemValueClass('text-orange-600 dark:text-orange-400')}>{tiendaSeleccionada.totopos || 0} pz</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, totopos: Math.max(0, (prev.totopos || 0) - 1) } : null)}
-                        className="bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 w-10 h-10 rounded-lg flex items-center justify-center font-bold text-gray-700 dark:text-slate-300 cursor-pointer"
+                        className={itemBtnMinusClass}
                       >
                         -
                       </button>
@@ -1206,12 +1405,12 @@ export default function RepartoSheet({
                           const v = parseInt(e.target.value);
                           setTiendaSeleccionada(prev => prev ? { ...prev, totopos: isNaN(v) ? 0 : v } : null);
                         }}
-                        className="flex-1 text-center bg-gray-50 dark:bg-slate-950 font-mono text-sm font-semibold rounded-lg h-10 border border-gray-200 dark:border-slate-800 dark:text-slate-100 focus:outline-none"
+                        className={itemInputClass}
                       />
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, totopos: (prev.totopos || 0) + 1 } : null)}
-                        className="bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-400 border border-orange-200 dark:border-orange-900/40 w-10 h-10 rounded-lg flex items-center justify-center font-bold cursor-pointer"
+                        className={itemBtnPlusClass('bg-orange-50 dark:bg-orange-950/40', 'text-orange-800 dark:text-orange-400', 'border-orange-200 dark:border-orange-900/40')}
                       >
                         +
                       </button>
@@ -1221,14 +1420,14 @@ export default function RepartoSheet({
                   {/* SALSAS QUANTITY */}
                   <div className="space-y-2">
                     <div className="flex justify-between items-center">
-                      <span className="text-[11px] font-bold text-gray-400 dark:text-slate-500 uppercase">Salsas (Pzs)</span>
-                      <span className="text-xs font-mono font-bold text-red-600 dark:text-red-400">{tiendaSeleccionada.salsas || 0} pz</span>
+                      <span className={itemLabelClass}>Salsas (Pzs)</span>
+                      <span className={itemValueClass('text-red-600 dark:text-red-400')}>{tiendaSeleccionada.salsas || 0} pz</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, salsas: Math.max(0, (prev.salsas || 0) - 1) } : null)}
-                        className="bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 w-10 h-10 rounded-lg flex items-center justify-center font-bold text-gray-700 dark:text-slate-300 cursor-pointer"
+                        className={itemBtnMinusClass}
                       >
                         -
                       </button>
@@ -1239,12 +1438,12 @@ export default function RepartoSheet({
                           const v = parseInt(e.target.value);
                           setTiendaSeleccionada(prev => prev ? { ...prev, salsas: isNaN(v) ? 0 : v } : null);
                         }}
-                        className="flex-1 text-center bg-gray-50 dark:bg-slate-950 font-mono text-sm font-semibold rounded-lg h-10 border border-gray-200 dark:border-slate-800 dark:text-slate-100 focus:outline-none"
+                        className={itemInputClass}
                       />
                       <button 
                         type="button"
                         onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, salsas: (prev.salsas || 0) + 1 } : null)}
-                        className="bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-400 border border-red-200 dark:border-red-900/40 w-10 h-10 rounded-lg flex items-center justify-center font-bold cursor-pointer"
+                        className={itemBtnPlusClass('bg-red-50 dark:bg-red-950/40', 'text-red-800 dark:text-red-400', 'border-red-200 dark:border-red-900/40')}
                       >
                         +
                       </button>
@@ -1253,9 +1452,9 @@ export default function RepartoSheet({
 
                   {/* E. OTROS (PESOS) */}
                   <div className="space-y-2 col-span-2">
-                    <span className="text-[11px] font-bold text-gray-400 dark:text-slate-500 uppercase block">Otros (Pesos $)</span>
+                    <span className={itemLabelClass}>Otros (Pesos $)</span>
                     <div className="relative">
-                      <span className="absolute left-3 top-2 text-gray-400 dark:text-slate-500 text-sm font-semibold">$</span>
+                      <span className={otrosSignClass}>$</span>
                       <input 
                         type="number"
                         value={tiendaSeleccionada.otros || ''}
@@ -1264,27 +1463,27 @@ export default function RepartoSheet({
                           setTiendaSeleccionada(prev => prev ? { ...prev, otros: isNaN(v) ? 0 : v } : null);
                         }}
                         placeholder="Monto"
-                        className="w-full bg-gray-50 dark:bg-slate-950 border border-gray-200 dark:border-slate-800 rounded-lg pl-7 pr-3 py-2 font-mono text-xs dark:text-slate-200 h-10 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        className={otrosInputClass}
                       />
                     </div>
                   </div>
                 </div>
 
                 {/* NOTAS / INCIDENCIAS DE LA TIENDA */}
-                <div className="space-y-2 bg-slate-50/50 dark:bg-slate-900/40 p-4 rounded-2xl border border-slate-100 dark:border-slate-800">
-                  <label className="text-xs font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider block">Notas / Incidencias de Entrega</label>
+                <div className={notasContainerClass}>
+                  <label className={notasLabelClass}>Notas / Incidencias de Entrega</label>
                   <textarea
-                    rows={2}
+                    rows={modoLectura ? 3 : 2}
                     value={tiendaSeleccionada.notas || ''}
                     onChange={(e) => {
                       const v = e.target.value;
                       setTiendaSeleccionada(prev => prev ? { ...prev, notas: v } : null);
                     }}
                     placeholder="Ej. 'Tienda cerrada', 'Pedir cambio', 'Entregado en puerta trasera'..."
-                    className="w-full bg-white dark:bg-slate-950 border border-gray-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-gray-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    className={notasTextareaClass}
                   />
                   {/* Sugerencias rápidas */}
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1.5 mt-1">
                     {['Tienda cerrada', 'Pedir cambio', 'Dejó pendiente', 'Entregado tarde'].map((sug) => (
                       <button
                         key={sug}
@@ -1297,7 +1496,7 @@ export default function RepartoSheet({
                             return { ...prev, notas: nuevaNota };
                           });
                         }}
-                        className="text-[10px] bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-2 py-1 rounded-md border border-slate-200/60 dark:border-slate-700 transition-colors cursor-pointer select-none"
+                        className={notasSurgClass}
                       >
                         {sug}
                       </button>
@@ -1306,37 +1505,37 @@ export default function RepartoSheet({
                 </div>
 
                 {/* F. DINERO Y COBRO (AUTO VS MANUAL) */}
-                <div className="bg-slate-50 rounded-2xl p-4 space-y-4 border border-slate-100">
-                  <div className="flex justify-between items-center text-sm font-bold text-slate-700">
+                <div className={paymentContainerClass}>
+                  <div className={paymentTitleClass}>
                     <span>Monto Venta de Hoy:</span>
-                    <span className="font-mono text-lg text-slate-900">
+                    <span className={paymentTitleValueClass}>
                       ${calcularTotalesFila(tiendaSeleccionada, config.precioFrijolDefault).totalVenta.toFixed(2)}
                     </span>
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <div className="flex justify-between items-center">
-                      <label className="text-xs font-bold text-gray-400 uppercase tracking-wider">Pago Recibido</label>
-                      <span className="text-xs font-semibold text-emerald-600 font-mono">${tiendaSeleccionada.pago.toFixed(2)}</span>
+                      <label className={textLabelClass}>Pago Recibido</label>
+                      <span className={`font-mono font-black transition-all ${modoLectura ? 'text-2xl text-emerald-600' : 'text-xs font-semibold text-emerald-600'}`}>${tiendaSeleccionada.pago.toFixed(2)}</span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-2.5">
                       <button 
                         onClick={setPagoCompleto}
-                        className="bg-emerald-600 text-white font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 shadow-xs text-xs active:scale-95 cursor-pointer"
+                        className={paymentBtnCobradoClass}
                       >
-                        <Check className="w-4 h-4" /> Cobrado Completo
+                        <Check className={iconSizeClass} /> Cobrado Completo
                       </button>
                       <button 
                         onClick={setPagoCero}
-                        className="bg-rose-100 text-rose-800 font-bold py-2.5 rounded-xl flex items-center justify-center gap-1.5 text-xs active:scale-95 cursor-pointer"
+                        className={paymentBtnDebeClass}
                       >
-                        <AlertCircle className="w-4 h-4" /> Pendiente (Debe)
+                        <AlertCircle className={iconSizeClass} /> Pendiente (Debe)
                       </button>
                     </div>
 
                     <div className="relative mt-2">
-                      <span className={`absolute left-3.5 top-3 font-bold transition-colors ${esPagoExcesivo ? 'text-rose-500' : 'text-emerald-600'}`}>$</span>
+                      <span className={`${paymentInputSignClass} ${esPagoExcesivo ? 'text-rose-500' : 'text-emerald-600'}`}>$</span>
                       <input 
                         type="number"
                         step="any"
@@ -1350,15 +1549,11 @@ export default function RepartoSheet({
                           } : null);
                         }}
                         placeholder="Monto pago parcial o manual..."
-                        className={`w-full bg-white border transition-colors focus:outline-none rounded-xl pl-8 pr-4 py-3 font-mono text-sm font-semibold ${
-                          esPagoExcesivo 
-                            ? 'border-rose-500 focus:border-rose-600 text-rose-800 bg-rose-50/50' 
-                            : 'border-gray-200 focus:border-emerald-500 text-emerald-800'
-                        }`}
+                        className={paymentInputClass}
                       />
                       {esPagoExcesivo && (
-                        <p className="text-xs font-semibold text-rose-600 mt-1.5 flex items-center gap-1">
-                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <p className={`font-semibold text-rose-600 mt-2 flex items-center gap-1.5 ${modoLectura ? 'text-sm' : 'text-xs'}`}>
+                          <AlertCircle className={iconSizeClass} />
                           El pago no puede ser mayor al saldo pendiente de la venta (${ventaTotalModal.toFixed(2)})
                         </p>
                       )}
@@ -1369,18 +1564,18 @@ export default function RepartoSheet({
               </div>
 
               {/* Drawer Footer Actions */}
-              <div className="p-4 bg-gray-50 border-t border-gray-100 grid grid-cols-2 gap-3 shrink-0">
+              <div className={`bg-gray-50 border-t border-gray-100 grid grid-cols-2 gap-4 shrink-0 ${modoLectura ? 'p-6' : 'p-4'}`}>
                 <button
                   onClick={() => setTiendaSeleccionada(null)}
-                  className="bg-white border border-gray-200 text-gray-700 font-semibold py-3 px-4 rounded-xl text-sm hover:bg-gray-100 transition-colors"
+                  className={footerBtnCancelClass}
                 >
                   Cancelar
                 </button>
                 <button
                   onClick={guardarAjustesTienda}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl text-sm flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition-all cursor-pointer"
+                  className={footerBtnSaveClass}
                 >
-                  <Save className="w-4 h-4" /> Guardar Fila
+                  <Save className={iconSizeClass} /> Guardar Fila
                 </button>
               </div>
 

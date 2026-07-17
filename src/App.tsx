@@ -88,6 +88,59 @@ export default function App() {
   const [repartos, setRepartos] = useState<RepartoDia[]>([]);
   const [repartoActual, setRepartoActual] = useState<RepartoDia | null>(null);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [showToast, setShowToast] = useState(false);
+  const [toastMessage, setToastMessage] = useState({ title: '', body: '' });
+  const [darkMode, setDarkMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('reparto_dark_mode') === 'true';
+    }
+    return false;
+  });
+
+  const allTabs = [
+    { id: 'control' as const, label: 'Control', Icon: LayoutDashboard, roles: ['administrador', 'repartidor', 'cajero', 'produccion'] },
+    { id: 'reparto' as const, label: 'Reparto', Icon: FileText, roles: ['administrador', 'repartidor'] },
+    { id: 'operaciones' as const, label: 'Operaciones', Icon: Layers, roles: ['administrador', 'cajero', 'produccion'] },
+    { id: 'tiendas' as const, label: 'Clientes', Icon: Store, roles: ['administrador'] },
+  ];
+
+  const userRole = user?.isGuest ? 'administrador' : (user?.role || 'repartidor');
+  const visibleTabs = allTabs.filter(tab => tab.roles.includes(userRole));
+
+  // Determine which sub-tabs are visible for the user's role
+  const controlSubTabs = [
+    { id: 'metrics' as const, label: '📈 Métricas', roles: ['administrador'] },
+    { id: 'history' as const, label: '📁 Historial', roles: ['administrador', 'repartidor'] },
+    { id: 'settings' as const, label: '⚙️ Ajustes', roles: ['administrador', 'repartidor', 'cajero', 'produccion'] },
+  ].filter(sub => sub.roles.includes(userRole));
+
+  const repartoSubTabs = [
+    { id: 'sheet' as const, label: '🚚 Hoja de Reparto', roles: ['administrador', 'repartidor'] },
+    { id: 'close' as const, label: '🏁 Cierre de Caja', roles: ['administrador', 'repartidor'] },
+  ].filter(sub => sub.roles.includes(userRole));
+
+  const operacionesSubTabs = [
+    { id: 'pos' as const, label: '🏪 Mostrador / Caja', roles: ['administrador', 'cajero'] },
+    { id: 'production' as const, label: '🌾 Producción', roles: ['administrador', 'produccion'] },
+    { id: 'purchases' as const, label: '🛒 Compras / Insumos', roles: ['administrador', 'cajero'] },
+  ].filter(sub => sub.roles.includes(userRole));
+
+  // Fallback state synchronization for roles switching tabs
+  useEffect(() => {
+    if (activeTab === 'control') {
+      if (controlSubTabs.length > 0 && !controlSubTabs.some(sub => sub.id === controlSubTab)) {
+        setControlSubTab(controlSubTabs[0].id);
+      }
+    } else if (activeTab === 'reparto') {
+      if (repartoSubTabs.length > 0 && !repartoSubTabs.some(sub => sub.id === repartoSubTab)) {
+        setRepartoSubTab(repartoSubTabs[0].id);
+      }
+    } else if (activeTab === 'operaciones') {
+      if (operacionesSubTabs.length > 0 && !operacionesSubTabs.some(sub => sub.id === operacionesSubTab)) {
+        setOperacionesSubTab(operacionesSubTabs[0].id);
+      }
+    }
+  }, [activeTab, userRole]);
 
   // Redirect to appropriate screen based on user role and admin settings preference
   const selectDefaultTabForUser = (u: UserAccount | null, cfg: ConfigGeneral | null) => {
@@ -156,8 +209,6 @@ export default function App() {
   }, [isLocked, user]);
 
   // Offline Toast state and triggers
-  const [showToast, setShowToast] = useState(false);
-  const [toastMessage, setToastMessage] = useState({ title: '', body: '' });
 
   const triggerOfflineToast = (title: string, body: string) => {
     if (!isOnline) {
@@ -179,12 +230,6 @@ export default function App() {
   }, [showToast]);
 
   // Dark mode state and sync
-  const [darkMode, setDarkMode] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('reparto_dark_mode') === 'true';
-    }
-    return false;
-  });
 
   useEffect(() => {
     if (darkMode) {
@@ -480,51 +525,6 @@ export default function App() {
     window.location.reload();
   };
 
-  const allTabs = [
-    { id: 'control' as const, label: 'Control', Icon: LayoutDashboard, roles: ['administrador', 'repartidor', 'cajero', 'produccion'] },
-    { id: 'reparto' as const, label: 'Reparto', Icon: FileText, roles: ['administrador', 'repartidor'] },
-    { id: 'operaciones' as const, label: 'Operaciones', Icon: Layers, roles: ['administrador', 'cajero', 'produccion'] },
-    { id: 'tiendas' as const, label: 'Clientes', Icon: Store, roles: ['administrador'] },
-  ];
-
-  const userRole = user?.isGuest ? 'administrador' : (user?.role || 'repartidor');
-  const visibleTabs = allTabs.filter(tab => tab.roles.includes(userRole));
-
-  // Determine which sub-tabs are visible for the user's role
-  const controlSubTabs = [
-    { id: 'metrics' as const, label: '📈 Métricas', roles: ['administrador'] },
-    { id: 'history' as const, label: '📁 Historial', roles: ['administrador', 'repartidor'] },
-    { id: 'settings' as const, label: '⚙️ Ajustes', roles: ['administrador', 'repartidor', 'cajero', 'produccion'] },
-  ].filter(sub => sub.roles.includes(userRole));
-
-  const repartoSubTabs = [
-    { id: 'sheet' as const, label: '🚚 Hoja de Reparto', roles: ['administrador', 'repartidor'] },
-    { id: 'close' as const, label: '🏁 Cierre de Caja', roles: ['administrador', 'repartidor'] },
-  ].filter(sub => sub.roles.includes(userRole));
-
-  const operacionesSubTabs = [
-    { id: 'pos' as const, label: '🏪 Mostrador / Caja', roles: ['administrador', 'cajero'] },
-    { id: 'production' as const, label: '🌾 Producción', roles: ['administrador', 'produccion'] },
-    { id: 'purchases' as const, label: '🛒 Compras / Insumos', roles: ['administrador', 'cajero'] },
-  ].filter(sub => sub.roles.includes(userRole));
-
-  // Fallback state synchronization for roles switching tabs
-  useEffect(() => {
-    if (activeTab === 'control') {
-      if (controlSubTabs.length > 0 && !controlSubTabs.some(sub => sub.id === controlSubTab)) {
-        setControlSubTab(controlSubTabs[0].id);
-      }
-    } else if (activeTab === 'reparto') {
-      if (repartoSubTabs.length > 0 && !repartoSubTabs.some(sub => sub.id === repartoSubTab)) {
-        setRepartoSubTab(repartoSubTabs[0].id);
-      }
-    } else if (activeTab === 'operaciones') {
-      if (operacionesSubTabs.length > 0 && !operacionesSubTabs.some(sub => sub.id === operacionesSubTab)) {
-        setOperacionesSubTab(operacionesSubTabs[0].id);
-      }
-    }
-  }, [activeTab, userRole]);
-
   return (
     <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
       
@@ -698,6 +698,12 @@ export default function App() {
                       }}
                       onAddStoreRedirect={() => setActiveTab('tiendas')}
                       user={user}
+                      onResumeReparto={(reparto) => {
+                        setRepartoActual(reparto);
+                        setRepartoActualId(reparto.id);
+                        setActiveTab('reparto');
+                        setRepartoSubTab('close');
+                      }}
                     />
                   )}
                   {controlSubTab === 'history' && (

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   TrendingUp, 
   Coins, 
@@ -39,6 +39,7 @@ interface DashboardViewProps {
   onStartRepartoRedirect: () => void;
   onAddStoreRedirect: () => void;
   user: UserAccount | null;
+  onResumeReparto: (reparto: RepartoDia) => void;
 }
 
 export default function DashboardView({ 
@@ -46,7 +47,8 @@ export default function DashboardView({
   tiendas, 
   onStartRepartoRedirect, 
   onAddStoreRedirect,
-  user
+  user,
+  onResumeReparto
 }: DashboardViewProps) {
   const [accounts, setAccounts] = useState<UserAccount[]>([]);
   
@@ -171,6 +173,16 @@ export default function DashboardView({
     setNewUserPassword('');
   };
 
+  const uncompletedPreviousRepartos = useMemo(() => {
+    const today = new Date();
+    const y = today.getFullYear();
+    const m = String(today.getMonth() + 1).padStart(2, '0');
+    const d = String(today.getDate()).padStart(2, '0');
+    const todayStr = `${y}-${m}-${d}`;
+    
+    return repartos.filter(r => !r.completado && r.fecha < todayStr);
+  }, [repartos]);
+
   return (
     <div className="space-y-6">
       
@@ -201,6 +213,40 @@ export default function DashboardView({
           </button>
         </div>
       </div>
+
+      {/* Uncompleted Previous Cash Closing Reminder Banner */}
+      {uncompletedPreviousRepartos.length > 0 && (
+        <div className="bg-amber-500/10 dark:bg-amber-950/20 border border-amber-500/20 dark:border-amber-500/30 rounded-2xl p-4.5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <div className="p-2 bg-amber-500/10 text-amber-600 dark:text-amber-400 rounded-xl shrink-0">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h4 className="text-xs font-extrabold text-amber-950 dark:text-amber-300 uppercase tracking-wider">
+                Cierre de caja pendiente de reparto anterior
+              </h4>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium leading-relaxed max-w-xl">
+                Se detectaron {uncompletedPreviousRepartos.length} reparto{uncompletedPreviousRepartos.length > 1 ? 's' : ''} anterior{uncompletedPreviousRepartos.length > 1 ? 'es' : ''} sin finalizar. Para evitar inconsistencias o duplicidad en los reportes financieros diarios de caja, te recomendamos completar el cierre de jornada de cada uno.
+              </p>
+              
+              {/* List of pending repartos with quick actions to resume closing */}
+              <div className="flex flex-wrap gap-2 pt-1.5">
+                {uncompletedPreviousRepartos.map(r => (
+                  <button
+                    key={r.id}
+                    onClick={() => onResumeReparto(r)}
+                    className="inline-flex items-center gap-1 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 border border-amber-200 dark:border-slate-800 px-2.5 py-1 rounded-lg text-[10px] font-bold text-amber-700 dark:text-amber-400 transition-colors shadow-xs cursor-pointer"
+                  >
+                    <Calendar className="w-3 h-3 text-amber-500" />
+                    <span>{r.fecha} ({r.ruta})</span>
+                    <ArrowRight className="w-3 h-3 text-amber-500 ml-0.5" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Corporate Dashboard Grid Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
