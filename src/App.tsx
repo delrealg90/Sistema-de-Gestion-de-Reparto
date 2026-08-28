@@ -48,7 +48,8 @@ import {
   Coins,
   Layers,
   ClipboardCheck,
-  ShoppingBag
+  ShoppingBag,
+  Smartphone
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -90,6 +91,28 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [showToast, setShowToast] = useState(false);
   const [toastMessage, setToastMessage] = useState({ title: '', body: '' });
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+  }, []);
+
+  const handleInstallApp = () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      deferredPrompt.userChoice.then(() => {
+        setDeferredPrompt(null);
+      });
+    } else {
+      setActiveTab('control');
+      setControlSubTab('settings');
+    }
+  };
   const [darkMode, setDarkMode] = useState(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('reparto_dark_mode') === 'true';
@@ -611,6 +634,16 @@ export default function App() {
                 <span>Sin ruta activa</span>
               </div>
             )}
+
+            {/* Install PWA Button */}
+            <button
+              onClick={handleInstallApp}
+              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-500 rounded-xl px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-all shadow-xs active:scale-95"
+              title="Instalar aplicación en este dispositivo"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Instalar App</span>
+            </button>
 
             {/* Logout trigger button */}
             <button

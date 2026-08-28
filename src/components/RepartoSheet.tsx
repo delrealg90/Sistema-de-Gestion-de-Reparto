@@ -245,6 +245,17 @@ export default function RepartoSheet({
     });
   };
 
+  // Helper for mild tactile haptic feedback (vibration) on mobile devices
+  const triggerHaptic = (ms: number = 15) => {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // Ignored if device doesn't support or user hasn't interacted
+      }
+    }
+  };
+
   // State to control daily close confirmation modal
   const [showConfirmClose, setShowConfirmClose] = useState(false);
 
@@ -526,6 +537,7 @@ export default function RepartoSheet({
   // Quick shortcuts for drawer
   const setPagoCompleto = () => {
     if (!tiendaSeleccionada) return;
+    triggerHaptic(20);
     const { totalVenta } = calcularTotalesFila(tiendaSeleccionada, config.precioFrijolDefault, config.precioTotoposDefault, config.precioSalsasDefault);
     setTiendaSeleccionada({
       ...tiendaSeleccionada,
@@ -536,6 +548,7 @@ export default function RepartoSheet({
 
   const setPagoCero = () => {
     if (!tiendaSeleccionada) return;
+    triggerHaptic(20);
     setTiendaSeleccionada({
       ...tiendaSeleccionada,
       pago: 0,
@@ -1102,25 +1115,25 @@ export default function RepartoSheet({
                   </div>
                   <div className="grid grid-cols-4 gap-2">
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: Math.max(0, prev.kgManana - 5) } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: Math.max(0, prev.kgManana - 5) } : null); }}
                       className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center gap-0.5 ${btnGridClass}`}
                     >
                       <Minus className={iconSizeSmallClass} />5
                     </button>
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: Math.max(0, prev.kgManana - 1) } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: Math.max(0, prev.kgManana - 1) } : null); }}
                       className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center ${btnGridClass}`}
                     >
                       <Minus className={iconSizeClass} />
                     </button>
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: prev.kgManana + 1 } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: prev.kgManana + 1 } : null); }}
                       className={`bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-100/50 flex items-center justify-center ${btnGridClass}`}
                     >
                       <Plus className={iconSizeClass} />
                     </button>
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: prev.kgManana + 5 } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: prev.kgManana + 5 } : null); }}
                       className={`bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-100/50 flex items-center justify-center gap-0.5 ${btnGridClass}`}
                     >
                       <Plus className={iconSizeSmallClass} />5
@@ -1142,21 +1155,21 @@ export default function RepartoSheet({
                     <div className="flex gap-1 shrink-0 items-center">
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: (prev.kgManana || 0) + 1 } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: (prev.kgManana || 0) + 1 } : null); }}
                         className={btnHelperClass}
                       >
                         +1
                       </button>
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: (prev.kgManana || 0) + 5 } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: (prev.kgManana || 0) + 5 } : null); }}
                         className={btnHelperClass}
                       >
                         +5
                       </button>
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: (prev.kgManana || 0) + 10 } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgManana: (prev.kgManana || 0) + 10 } : null); }}
                         className={btnHelperClass}
                       >
                         +10
@@ -1165,7 +1178,7 @@ export default function RepartoSheet({
                       {/* Paquete Medio Kilo */}
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: (prev.mediosKilos || 0) + 1 } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: (prev.mediosKilos || 0) + 1 } : null); }}
                         className={btnMedioKiloClass}
                         title="Añadir paquete de medio kilo"
                       >
@@ -1174,7 +1187,7 @@ export default function RepartoSheet({
                       {(tiendaSeleccionada.mediosKilos || 0) > 0 && (
                         <button 
                           type="button"
-                          onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: Math.max(0, (prev.mediosKilos || 0) - 1) } : null)}
+                          onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: Math.max(0, (prev.mediosKilos || 0) - 1) } : null); }}
                           className={btnMedioKiloMinusClass}
                           title="Restar paquete de medio kilo"
                         >
@@ -1193,25 +1206,25 @@ export default function RepartoSheet({
                   </div>
                   <div className="grid grid-cols-4 gap-2">
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: Math.max(0, prev.kgTarde - 5) } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: Math.max(0, prev.kgTarde - 5) } : null); }}
                       className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center gap-0.5 ${btnGridClass}`}
                     >
                       <Minus className={iconSizeSmallClass} />5
                     </button>
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: Math.max(0, prev.kgTarde - 1) } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: Math.max(0, prev.kgTarde - 1) } : null); }}
                       className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center ${btnGridClass}`}
                     >
                       <Minus className={iconSizeClass} />
                     </button>
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: prev.kgTarde + 1 } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: prev.kgTarde + 1 } : null); }}
                       className={`bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-100/50 flex items-center justify-center ${btnGridClass}`}
                     >
                       <Plus className={iconSizeClass} />
                     </button>
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: prev.kgTarde + 5 } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: prev.kgTarde + 5 } : null); }}
                       className={`bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-100/50 flex items-center justify-center gap-0.5 ${btnGridClass}`}
                     >
                       <Plus className={iconSizeSmallClass} />5
@@ -1232,21 +1245,21 @@ export default function RepartoSheet({
                     <div className="flex gap-1 shrink-0 items-center">
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: (prev.kgTarde || 0) + 1 } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: (prev.kgTarde || 0) + 1 } : null); }}
                         className={btnHelperClass}
                       >
                         +1
                       </button>
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: (prev.kgTarde || 0) + 5 } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: (prev.kgTarde || 0) + 5 } : null); }}
                         className={btnHelperClass}
                       >
                         +5
                       </button>
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: (prev.kgTarde || 0) + 10 } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, kgTarde: (prev.kgTarde || 0) + 10 } : null); }}
                         className={btnHelperClass}
                       >
                         +10
@@ -1255,7 +1268,7 @@ export default function RepartoSheet({
                       {/* Paquete Medio Kilo */}
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: (prev.mediosKilos || 0) + 1 } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: (prev.mediosKilos || 0) + 1 } : null); }}
                         className={btnMedioKiloClass}
                         title="Añadir paquete de medio kilo"
                       >
@@ -1264,7 +1277,7 @@ export default function RepartoSheet({
                       {(tiendaSeleccionada.mediosKilos || 0) > 0 && (
                         <button 
                           type="button"
-                          onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: Math.max(0, (prev.mediosKilos || 0) - 1) } : null)}
+                          onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, mediosKilos: Math.max(0, (prev.mediosKilos || 0) - 1) } : null); }}
                           className={btnMedioKiloMinusClass}
                           title="Restar paquete de medio kilo"
                         >
@@ -1283,25 +1296,25 @@ export default function RepartoSheet({
                   </div>
                   <div className="grid grid-cols-4 gap-2">
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, cambios: Math.max(0, prev.cambios - 5) } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, cambios: Math.max(0, prev.cambios - 5) } : null); }}
                       className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center ${btnGridClass}`}
                     >
                       -5
                     </button>
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, cambios: Math.max(0, prev.cambios - 1) } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, cambios: Math.max(0, prev.cambios - 1) } : null); }}
                       className={`bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold border border-gray-100 flex items-center justify-center ${btnGridClass}`}
                     >
                       -1
                     </button>
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, cambios: prev.cambios + 1 } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, cambios: prev.cambios + 1 } : null); }}
                       className={`bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold border border-rose-100 flex items-center justify-center ${btnGridClass}`}
                     >
                       +1
                     </button>
                     <button 
-                      onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, cambios: prev.cambios + 5 } : null)}
+                      onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, cambios: prev.cambios + 5 } : null); }}
                       className={`bg-rose-50 hover:bg-rose-100 text-rose-800 font-bold border border-rose-100 flex items-center justify-center ${btnGridClass}`}
                     >
                       +5
@@ -1325,7 +1338,7 @@ export default function RepartoSheet({
                         <div className="flex items-center gap-1.5">
                           <button 
                             type="button"
-                            onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, frijol: Math.max(0, prev.frijol - 1) } : null)}
+                            onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, frijol: Math.max(0, prev.frijol - 1) } : null); }}
                             className={frijolBtnClass}
                           >
                             -
@@ -1341,7 +1354,7 @@ export default function RepartoSheet({
                           />
                           <button 
                             type="button"
-                            onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, frijol: prev.frijol + 1 } : null)}
+                            onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, frijol: prev.frijol + 1 } : null); }}
                             className={frijolBtnPlusClass}
                           >
                             +
@@ -1358,7 +1371,7 @@ export default function RepartoSheet({
                         <div className="flex items-center gap-1.5">
                           <button 
                             type="button"
-                            onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mermaFrijol: Math.max(0, (prev.mermaFrijol || 0) - 1) } : null)}
+                            onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, mermaFrijol: Math.max(0, (prev.mermaFrijol || 0) - 1) } : null); }}
                             className={frijolBtnClass}
                           >
                             -
@@ -1374,7 +1387,7 @@ export default function RepartoSheet({
                           />
                           <button 
                             type="button"
-                            onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, mermaFrijol: (prev.mermaFrijol || 0) + 1 } : null)}
+                            onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, mermaFrijol: (prev.mermaFrijol || 0) + 1 } : null); }}
                             className={mermaBtnPlusClass}
                           >
                             +
@@ -1393,7 +1406,7 @@ export default function RepartoSheet({
                     <div className="flex items-center gap-1.5">
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, totopos: Math.max(0, (prev.totopos || 0) - 1) } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, totopos: Math.max(0, (prev.totopos || 0) - 1) } : null); }}
                         className={itemBtnMinusClass}
                       >
                         -
@@ -1409,7 +1422,7 @@ export default function RepartoSheet({
                       />
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, totopos: (prev.totopos || 0) + 1 } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, totopos: (prev.totopos || 0) + 1 } : null); }}
                         className={itemBtnPlusClass('bg-orange-50 dark:bg-orange-950/40', 'text-orange-800 dark:text-orange-400', 'border-orange-200 dark:border-orange-900/40')}
                       >
                         +
@@ -1426,7 +1439,7 @@ export default function RepartoSheet({
                     <div className="flex items-center gap-1.5">
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, salsas: Math.max(0, (prev.salsas || 0) - 1) } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, salsas: Math.max(0, (prev.salsas || 0) - 1) } : null); }}
                         className={itemBtnMinusClass}
                       >
                         -
@@ -1442,7 +1455,7 @@ export default function RepartoSheet({
                       />
                       <button 
                         type="button"
-                        onClick={() => setTiendaSeleccionada(prev => prev ? { ...prev, salsas: (prev.salsas || 0) + 1 } : null)}
+                        onClick={() => { triggerHaptic(); setTiendaSeleccionada(prev => prev ? { ...prev, salsas: (prev.salsas || 0) + 1 } : null); }}
                         className={itemBtnPlusClass('bg-red-50 dark:bg-red-950/40', 'text-red-800 dark:text-red-400', 'border-red-200 dark:border-red-900/40')}
                       >
                         +

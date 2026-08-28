@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ConfigGeneral } from '../types';
 import { 
   Settings, 
@@ -23,7 +23,15 @@ import {
   ShieldCheck,
   Moon,
   Sun,
-  CloudOff
+  CloudOff,
+  Smartphone,
+  Share2,
+  Globe,
+  ExternalLink,
+  CheckCircle,
+  Maximize2,
+  Minimize2,
+  Monitor
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -65,6 +73,48 @@ export default function SettingsPanel({
     const d = new Date();
     return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   });
+
+  // Immersive Mode (Fullscreen) state and handlers
+  const [isImmersive, setIsImmersive] = useState<boolean>(() => {
+    return typeof document !== 'undefined' && !!document.fullscreenElement;
+  });
+
+  useEffect(() => {
+    const handleFSChange = () => {
+      setIsImmersive(!!document.fullscreenElement);
+    };
+    document.addEventListener('fullscreenchange', handleFSChange);
+    document.addEventListener('webkitfullscreenchange', handleFSChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFSChange);
+      document.removeEventListener('webkitfullscreenchange', handleFSChange);
+    };
+  }, []);
+
+  const toggleImmersiveMode = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        if (document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        } else if ((document.documentElement as any).webkitRequestFullscreen) {
+          await (document.documentElement as any).webkitRequestFullscreen();
+        } else if ((document.documentElement as any).msRequestFullscreen) {
+          await (document.documentElement as any).msRequestFullscreen();
+        }
+      } else {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if ((document as any).webkitExitFullscreen) {
+          await (document as any).webkitExitFullscreen();
+        } else if ((document as any).msExitFullscreen) {
+          await (document as any).msExitFullscreen();
+        }
+      }
+    } catch (err) {
+      console.warn('Immersive mode toggle error:', err);
+      alert('Modo inmersivo: Para activar la pantalla completa, asegúrate de haber interactuado con la pantalla de tu dispositivo.');
+    }
+  };
 
   // Save general parameters
   const saveGeneral = () => {
@@ -186,39 +236,84 @@ export default function SettingsPanel({
   return (
     <div className="space-y-6 pb-20">
       
-      {/* SECCIÓN MODO OSCURO (REDUCIR FATIGA VISUAL) */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-6 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 transition-colors">
-        <div className="flex gap-3 items-center text-center sm:text-left flex-col sm:flex-row">
-          <div className={`p-3 rounded-xl flex items-center justify-center ${darkMode ? 'bg-slate-800 text-amber-400' : 'bg-slate-50 text-slate-700'}`}>
-            {darkMode ? <Moon className="w-6 h-6 animate-pulse" /> : <Sun className="w-6 h-6" />}
+      {/* SECCIÓN PREFERENCIAS DE INTERFAZ: MODO OSCURO E INMERSIVO (PANTALLA COMPLETA) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* MODO OSCURO CARD */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between gap-4 transition-colors">
+          <div className="flex gap-3 items-start">
+            <div className={`p-3 rounded-xl flex items-center justify-center shrink-0 ${darkMode ? 'bg-slate-800 text-amber-400' : 'bg-slate-100 text-slate-700'}`}>
+              {darkMode ? <Moon className="w-5 h-5 animate-pulse" /> : <Sun className="w-5 h-5" />}
+            </div>
+            <div className="space-y-0.5">
+              <h2 className="text-sm font-extrabold text-gray-900 dark:text-white">Modo Oscuro (Alto Contraste)</h2>
+              <p className="text-[11px] text-gray-500 dark:text-slate-400 leading-relaxed">
+                Reduce la fatiga visual de tus ojos durante las entregas bajo el sol intenso o en jornada nocturna.
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-base font-extrabold text-gray-900 dark:text-white">Modo Oscuro (Alto Contraste)</h2>
-            <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5 max-w-md leading-relaxed">
-              Reduce la fatiga de tus ojos durante las entregas bajo el sol intenso de la tarde o en la noche.
-            </p>
-          </div>
+          <button
+            onClick={onToggleDarkMode}
+            className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs shadow-xs transition-all cursor-pointer select-none active:scale-95 ${
+              darkMode 
+                ? 'bg-amber-400 hover:bg-amber-500 text-slate-950' 
+                : 'bg-slate-900 hover:bg-slate-800 text-white'
+            }`}
+          >
+            {darkMode ? (
+              <>
+                <Sun className="w-4 h-4 shrink-0" />
+                <span>Cambiar a Modo Claro</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-4 h-4 shrink-0" />
+                <span>Activar Modo Oscuro</span>
+              </>
+            )}
+          </button>
         </div>
-        <button
-          onClick={onToggleDarkMode}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs shadow-xs transition-all cursor-pointer select-none active:scale-95 shrink-0 ${
-            darkMode 
-              ? 'bg-amber-400 hover:bg-amber-500 text-slate-950' 
-              : 'bg-slate-900 hover:bg-slate-800 text-white'
-          }`}
-        >
-          {darkMode ? (
-            <>
-              <Sun className="w-4 h-4 shrink-0" />
-              <span>Activar Modo Claro</span>
-            </>
-          ) : (
-            <>
-              <Moon className="w-4 h-4 shrink-0" />
-              <span>Activar Modo Oscuro</span>
-            </>
-          )}
-        </button>
+
+        {/* MODO INMERSIVO (PANTALLA COMPLETA) CARD */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between gap-4 transition-colors">
+          <div className="flex gap-3 items-start">
+            <div className={`p-3 rounded-xl flex items-center justify-center shrink-0 ${isImmersive ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>
+              {isImmersive ? <Minimize2 className="w-5 h-5 animate-bounce" /> : <Maximize2 className="w-5 h-5" />}
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-extrabold text-gray-900 dark:text-white">Modo Inmersivo (Pantalla Completa)</h2>
+                {isImmersive && (
+                  <span className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    Activo
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-gray-500 dark:text-slate-400 leading-relaxed">
+                Oculta las barras del navegador y del sistema operativo para operar la hoja de reparto en pantalla completa real sin distracciones.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={toggleImmersiveMode}
+            className={`w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs shadow-xs transition-all cursor-pointer select-none active:scale-95 ${
+              isImmersive
+                ? 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
+                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+            }`}
+          >
+            {isImmersive ? (
+              <>
+                <Minimize2 className="w-4 h-4 shrink-0" />
+                <span>Salir de Pantalla Completa</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-4 h-4 shrink-0" />
+                <span>Activar Modo Inmersivo</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* SECTION 1: PARÁMETROS GENERALES */}
@@ -507,7 +602,106 @@ export default function SettingsPanel({
         </div>
       </div>
 
-      {/* SECTION 4: DATA RESPALDO Y RESET */}
+      {/* SECTION 4: INSTALACIÓN MÓVIL Y PUBLICACIÓN (WEB APP PWA / APK) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-6 shadow-sm space-y-4 transition-colors">
+        <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <Smartphone className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+            <h2 className="text-lg font-bold text-gray-900 dark:text-white">Instalar en Teléfonos, Tabletas o PC (PWA / APK)</h2>
+          </div>
+          <span className="text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
+            Web App Pro
+          </span>
+        </div>
+
+        <p className="text-xs text-gray-500 dark:text-slate-400 leading-relaxed">
+          Esta aplicación está optimizada como <strong>Progressive Web App (PWA)</strong>. No requiere descargar archivos APK pesados o complejos para funcionar: se instala en segundos en cualquier dispositivo Android, iPhone, iPad, Windows o Mac con icono propio, modo pantalla completa y funcionamiento sin internet.
+        </p>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+          {/* Android Guide */}
+          <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800/80 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
+              <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] flex items-center justify-center shrink-0 font-black">1</span>
+              <span>Android (Google Chrome / Edge)</span>
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-normal">
+              1. Abre esta página en Google Chrome en tu celular.<br/>
+              2. Toca el menú de tres puntos (⋮) arriba a la derecha.<br/>
+              3. Selecciona <strong>"Instalar aplicación"</strong> o <strong>"Agregar a la pantalla principal"</strong>.
+            </p>
+          </div>
+
+          {/* iOS Guide */}
+          <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800/80 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
+              <span className="w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] flex items-center justify-center shrink-0 font-black">2</span>
+              <span>iPhone / iPad (Safari)</span>
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-normal">
+              1. Abre el enlace en Safari.<br/>
+              2. Toca el botón <strong>Compartir</strong> (<Share2 className="w-3 h-3 inline text-slate-500" />) en la barra inferior.<br/>
+              3. Desplaza hacia abajo y pulsa <strong>"Agregar al inicio"</strong>.
+            </p>
+          </div>
+        </div>
+
+        {/* Android Core Splash Screen & Native APK Section */}
+        <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></div>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                Configuración de Pantalla de Carga (Core-SplashScreen Android)
+              </h3>
+            </div>
+            <span className="text-[10px] bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono px-2 py-0.5 rounded font-bold">
+              androidx.core:core-splashscreen:1.0.1
+            </span>
+          </div>
+
+          <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+            Hemos integrado un <strong>Splash Screen animado en HTML/CSS directo en el punto de entrada</strong> para que la app cargue de inmediato en navegadores y PWA sin pantallas en blanco. Si compilas un paquete nativo APK con Capacitor, utiliza la librería oficial de Android:
+          </p>
+
+          <div className="bg-slate-900 text-slate-100 p-3 rounded-lg text-[10px] font-mono space-y-1.5 overflow-x-auto border border-slate-800">
+            <div className="text-emerald-400 font-bold">// 1. Gradle: android/app/build.gradle</div>
+            <div>implementation "androidx.core:core-splashscreen:1.0.1"</div>
+            <div className="text-emerald-400 font-bold pt-1">// 2. Activity: MainActivity.kt</div>
+            <div>import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen</div>
+            <div>override fun onCreate(savedInstanceState: Bundle?) &#123;</div>
+            <div className="pl-4 text-amber-300">val splashScreen = installSplashScreen()</div>
+            <div className="pl-4">super.onCreate(savedInstanceState)</div>
+            <div>&#125;</div>
+          </div>
+        </div>
+
+        <div className="bg-emerald-500/10 border border-emerald-500/20 p-4 rounded-xl flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <CheckCircle className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <div className="space-y-0.5">
+              <h4 className="text-xs font-bold text-slate-900 dark:text-white">URL Lista para Compartir con el Personal</h4>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">Comparte el enlace actual con tus repartidores y administradores para que trabajen juntos.</p>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              if (navigator.clipboard) {
+                navigator.clipboard.writeText(window.location.href);
+                alert('¡Enlace de la aplicación copiado al portapapeles! Puedes enviarlo por WhatsApp o correo a tu equipo.');
+              } else {
+                alert(`Comparte esta URL con tu equipo:\n\n${window.location.href}`);
+              }
+            }}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-4 rounded-lg text-xs shadow-xs shrink-0 cursor-pointer transition-all active:scale-95 flex items-center gap-1.5"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Copiar Enlace</span>
+          </button>
+        </div>
+      </div>
+
+      {/* SECTION 5: DATA RESPALDO Y RESET */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-6 shadow-sm space-y-4 transition-colors">
         <div className="flex items-center gap-2 pb-2 border-b border-gray-100 dark:border-slate-800">
           <Database className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />

@@ -1,9 +1,15 @@
 {
-  "appId": "com.tcontrolpro.app",
-  "appName": "TControlPro",
+  "appId": "com.sistemareparto.app",
+  "appName": "Sistema de Gestion de Reparto",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
   }
 }
+
