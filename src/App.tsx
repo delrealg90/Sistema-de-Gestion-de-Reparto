@@ -635,16 +635,21 @@ export default function App() {
     }
   };
 
-  const handleEliminarTienda = (id: string) => {
+  const handleEliminarTienda = async (id: string) => {
+    // 1. Atomic local state update
     setTiendas((prevTiendas) => {
       const nuevas = prevTiendas.filter(t => t.id !== id);
       saveTiendas(nuevas);
       return nuevas;
     });
 
-    // Sync to Firebase
+    // 2. Sync deletion to Firebase
     if (user && !user.isGuest) {
-      deleteFirebaseTienda(id);
+      try {
+        await deleteFirebaseTienda(id);
+      } catch (err) {
+        console.warn(`Error deleting store ${id} from Firebase:`, err);
+      }
     }
 
     if (!isOnline) {

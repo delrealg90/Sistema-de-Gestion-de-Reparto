@@ -19,7 +19,8 @@ import {
   ToggleRight,
   Search,
   CheckCircle2,
-  Users
+  Users,
+  RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -42,6 +43,7 @@ export default function StoreManager({
   const [tiendaEditando, setTiendaEditando] = useState<Tienda | null>(null);
   const [confirmandoEliminar, setConfirmandoEliminar] = useState(false);
   const [tiendaAEliminar, setTiendaAEliminar] = useState<Tienda | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [mensajeExito, setMensajeExito] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState('');
 
@@ -455,17 +457,28 @@ export default function StoreManager({
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
+                        disabled={isDeleting}
+                        onClick={async () => {
                           const id = tiendaEditando.id;
                           const nom = tiendaEditando.nombre;
-                          onEliminarTienda(id);
-                          setTiendaEditando(null);
-                          setConfirmandoEliminar(false);
-                          showFeedback(`Cliente "${nom}" eliminado correctamente.`);
+                          try {
+                            setIsDeleting(true);
+                            await onEliminarTienda(id);
+                            setTiendaEditando(null);
+                            setConfirmandoEliminar(false);
+                            showFeedback(`Cliente "${nom}" eliminado correctamente.`);
+                          } finally {
+                            setIsDeleting(false);
+                          }
                         }}
-                        className="bg-rose-600 hover:bg-rose-700 text-white font-bold py-2 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs min-h-[44px] active:scale-95"
+                        className="bg-rose-600 hover:bg-rose-700 text-white font-bold py-2 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs min-h-[44px] active:scale-95 disabled:opacity-50"
                       >
-                        <Trash2 className="w-3.5 h-3.5" /> Sí, Eliminar
+                        {isDeleting ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isDeleting ? 'Eliminando...' : 'Sí, Eliminar'}</span>
                       </button>
                     </div>
                   </div>
@@ -626,23 +639,35 @@ export default function StoreManager({
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={isDeleting}
                   onClick={() => setTiendaAEliminar(null)}
-                  className="px-4 py-2.5 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer min-h-[44px]"
+                  className="px-4 py-2.5 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer min-h-[44px] disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
+                  disabled={isDeleting}
+                  onClick={async () => {
                     const id = tiendaAEliminar.id;
                     const nombre = tiendaAEliminar.nombre;
-                    onEliminarTienda(id);
-                    setTiendaAEliminar(null);
-                    showFeedback(`Cliente "${nombre}" eliminado del catálogo.`);
+                    try {
+                      setIsDeleting(true);
+                      await onEliminarTienda(id);
+                      setTiendaAEliminar(null);
+                      showFeedback(`Cliente "${nombre}" eliminado del catálogo.`);
+                    } finally {
+                      setIsDeleting(false);
+                    }
                   }}
-                  className="px-5 py-2.5 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs cursor-pointer flex items-center gap-1.5 min-h-[44px] active:scale-95"
+                  className="px-5 py-2.5 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs cursor-pointer flex items-center gap-1.5 min-h-[44px] active:scale-95 disabled:opacity-50"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> Sí, Eliminar Cliente
+                  {isDeleting ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isDeleting ? 'Eliminando...' : 'Sí, Eliminar Cliente'}</span>
                 </button>
               </div>
             </motion.div>
