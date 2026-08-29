@@ -58,35 +58,7 @@ export default function ProduccionView({ user, isOnline }: ProduccionViewProps) 
     if (saved) {
       setRegistros(JSON.parse(saved));
     } else {
-      // Seed initial dummy data for realistic layout
-      const seed: ProduccionRegistro[] = [
-        {
-          id: '1',
-          fecha: new Date(Date.now() - 86400000).toISOString().split('T')[0],
-          operador: 'José Manuel',
-          kgNormal: 320,
-          kgMedios: 45,
-          sacosHarina: 8,
-          gasLiters: 110,
-          totoposPz: 35,
-          salsasPz: 20,
-          observaciones: 'Producción matutina estable. Temperatura de hornos correcta.'
-        },
-        {
-          id: '2',
-          fecha: new Date(Date.now() - 172800000).toISOString().split('T')[0],
-          operador: 'José Manuel',
-          kgNormal: 280,
-          kgMedios: 30,
-          sacosHarina: 7,
-          gasLiters: 95,
-          totoposPz: 40,
-          salsasPz: 15,
-          observaciones: 'Se realizó limpieza preventiva en cortadoras.'
-        }
-      ];
-      localStorage.setItem('t_control_produccion_log', JSON.stringify(seed));
-      setRegistros(seed);
+      setRegistros([]);
     }
   }, []);
 

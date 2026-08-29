@@ -80,13 +80,13 @@ export default function CierreView({
   const signatureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
 
-  // Products loaded input states (pre-populated with realistic route numbers)
-  const [cargadoTortilla, setCargadoTortilla] = useState<number>(120);
-  const [cargadoMasa, setCargadoMasa] = useState<number>(10);
+  // Products loaded input states (clean initialization for real business usage)
+  const [cargadoTortilla, setCargadoTortilla] = useState<number>(0);
+  const [cargadoMasa, setCargadoMasa] = useState<number>(0);
   const [cargadoNixtamal, setCargadoNixtamal] = useState<number>(0);
-  const [cargadoFrijol, setCargadoFrijol] = useState<number>(30);
-  const [cargadoTotopos, setCargadoTotopos] = useState<number>(20);
-  const [cargadoSalsas, setCargadoSalsas] = useState<number>(15);
+  const [cargadoFrijol, setCargadoFrijol] = useState<number>(0);
+  const [cargadoTotopos, setCargadoTotopos] = useState<number>(0);
+  const [cargadoSalsas, setCargadoSalsas] = useState<number>(0);
 
   // Devuelto (Returned) input states
   const [devueltoTortilla, setDevueltoTortilla] = useState<number>(0);
@@ -96,7 +96,7 @@ export default function CierreView({
   const [devueltoTotopos, setDevueltoTotopos] = useState<number>(0);
   const [devueltoSalsas, setDevueltoSalsas] = useState<number>(0);
 
-  // Pre-fill devueltoTortilla and devueltoFrijol with the sum of route 'cambios' and 'mermaFrijol' automatically!
+  // Auto-fill devuelto with route changes and default cargo to match delivered + returned if initial is 0
   useEffect(() => {
     if (repartoActual) {
       const totalCambios = repartoActual.filas.reduce((acc, curr) => acc + (curr.cambios || 0), 0);
@@ -104,6 +104,17 @@ export default function CierreView({
 
       const totalMermaFrijol = repartoActual.filas.reduce((acc, curr) => acc + (curr.mermaFrijol || 0), 0);
       setDevueltoFrijol(totalMermaFrijol);
+
+      // Sum sold products in route
+      const totalKgTortilla = repartoActual.filas.reduce((acc, curr) => acc + (curr.kgManana || 0) + (curr.kgTarde || 0) + ((curr.mediosKilos || 0) * 0.5), 0);
+      const totalFrijol = repartoActual.filas.reduce((acc, curr) => acc + (curr.frijol || 0), 0);
+      const totalTotopos = repartoActual.filas.reduce((acc, curr) => acc + (curr.totopos || 0), 0);
+      const totalSalsas = repartoActual.filas.reduce((acc, curr) => acc + (curr.salsas || 0), 0);
+
+      setCargadoTortilla(prev => prev === 0 ? parseFloat((totalKgTortilla + totalCambios).toFixed(2)) : prev);
+      setCargadoFrijol(prev => prev === 0 ? totalFrijol + totalMermaFrijol : prev);
+      setCargadoTotopos(prev => prev === 0 ? totalTotopos : prev);
+      setCargadoSalsas(prev => prev === 0 ? totalSalsas : prev);
     }
   }, [repartoActual]);
 

@@ -12,15 +12,16 @@ const STORAGE_KEYS = {
   REPARTO_ACTUAL_ID: 'tortilla_reparto_actual_id'
 };
 
-const DEFAULT_CONFIG: ConfigGeneral = {
-  nombreTortilleria: 'Tortillería La Mexicana',
+export const DEFAULT_CONFIG: ConfigGeneral = {
+  nombreTortilleria: 'Mi Tortillería',
   precioKgDefault: 22.00,
   precioFrijolDefault: 18.00,
   precioOtrosDefault: 15.00,
   precioTotoposDefault: 30.00,
   precioSalsasDefault: 20.00,
-  repartidores: ['Juan Carlos', 'Mateo Gómez', 'Sofía Mendoza'],
-  rutas: ['Ruta Norte - Centro', 'Ruta Sur - Colonias', 'Unidad 02 - Abastos']
+  repartidores: ['Repartidor 1'],
+  rutas: ['Ruta 1'],
+  pantallaInicialDefault: 'reparto'
 };
 
 const DEFAULT_TIENDAS: Tienda[] = [];
@@ -33,15 +34,26 @@ export function getLocalDateString(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
-// Generate high-quality past reparto history for demo purposes
-function generateMockHistory(tiendas: Tienda[], config: ConfigGeneral): RepartoDia[] {
-  return [];
-}
-
 export function initializeStorage() {
-  const PURGE_KEY = 'reparto_database_v2_clean';
+  const PURGE_KEY = 'reparto_database_v5_clean_ready';
   if (!localStorage.getItem(PURGE_KEY)) {
+    // Preserve logged-in user profile if exists, but clear test transactions & pending deliveries
+    const user = localStorage.getItem('t_control_logged_user');
+    const darkMode = localStorage.getItem('reparto_dark_mode');
+    
+    // Clear all test data keys
+    localStorage.removeItem('tortilla_reparto_actual_id');
+    localStorage.removeItem('tortilla_reparto_historial');
+    localStorage.removeItem('t_control_pos_sales');
+    localStorage.removeItem('t_control_produccion_log');
+    localStorage.removeItem('t_control_compras');
+    localStorage.removeItem('t_control_audit_logs');
+    localStorage.removeItem('t_control_timeline_events');
+    
+    // Clear all and restore user profile + theme
     localStorage.clear();
+    if (user) localStorage.setItem('t_control_logged_user', user);
+    if (darkMode) localStorage.setItem('reparto_dark_mode', darkMode);
     localStorage.setItem(PURGE_KEY, 'true');
   }
 
@@ -98,20 +110,27 @@ export function setRepartoActualId(id: string | null): void {
 // Generate dynamic formula or raw financial calculations for a single store row
 export function calcularTotalesFila(
   fila: FilaReparto, 
-  precioFrijol: number,
+  precioFrijol: number = 18.00,
   precioTotopos: number = 30.00,
   precioSalsas: number = 20.00
 ): { kgNetos: number; totalVenta: number; pagoSugerido: number; deudor: number; estado: 'PAGADO' | 'DEBE' | 'PARCIAL' } {
-  const kgNetos = Math.max(0, fila.kgManana + fila.kgTarde + ((fila.mediosKilos || 0) * 0.5) - fila.cambios);
+  const kgNetos = Math.max(0, (fila.kgManana || 0) + (fila.kgTarde || 0) + ((fila.mediosKilos || 0) * 0.5) - (fila.cambios || 0));
+  const precioFrijolEfectivo = (fila.precioFrijolHistorico !== undefined && fila.precioFrijolHistorico !== null && fila.precioFrijolHistorico > 0)
+    ? fila.precioFrijolHistorico
+    : (precioFrijol || 18.00);
+
+  // Frijol neto a cobrar: entregado menos devolución / merma de frijol
+  const frijolNeto = Math.max(0, (fila.frijol || 0) - (fila.mermaFrijol || 0));
+
   const totalVenta = parseFloat((
-    (kgNetos * fila.precioBaseHistorico) + 
-    (fila.frijol * precioFrijol) + 
-    ((fila.totopos || 0) * precioTotopos) + 
-    ((fila.salsas || 0) * precioSalsas) + 
+    (kgNetos * (fila.precioBaseHistorico || 0)) + 
+    (frijolNeto * precioFrijolEfectivo) + 
+    ((fila.totopos || 0) * (precioTotopos || 30.00)) + 
+    ((fila.salsas || 0) * (precioSalsas || 20.00)) + 
     (fila.otros || 0)
   ).toFixed(2));
   
-  const pago = fila.pago;
+  const pago = fila.pago || 0;
   const deudor = parseFloat(Math.max(0, totalVenta - pago).toFixed(2));
   
   let estado: 'PAGADO' | 'DEBE' | 'PARCIAL' = 'PAGADO';
@@ -176,11 +195,13 @@ export function iniciarNuevoReparto(
       tiendaId: t.id,
       tiendaNombre: t.nombre,
       precioBaseHistorico: t.precioBase,
+      precioFrijolHistorico: (t.precioFrijol !== undefined && t.precioFrijol > 0) ? t.precioFrijol : config.precioFrijolDefault,
       kgManana: 0,
       kgTarde: 0,
       mediosKilos: 0,
       cambios: 0,
       frijol: 0,
+      mermaFrijol: 0,
       totopos: 0,
       salsas: 0,
       otros: 0,
@@ -205,4 +226,56 @@ export function iniciarNuevoReparto(
   };
 
   return nuevo;
+}
+
+// Clears all past deliveries, pending route closures, POS caja sales, and operational logs while strictly preserving tiendas, config, and user session
+export function limpiarHistorialOperativo(): void {
+  // Clear active and history repartos
+  setRepartoActualId(null);
+  saveRepartos([]);
+  
+  // Clear other operational logs & cajas
+  localStorage.removeItem('t_control_pos_sales');
+  localStorage.removeItem('t_control_produccion_log');
+  localStorage.removeItem('t_control_compras');
+  localStorage.removeItem('t_control_audit_logs');
+  localStorage.removeItem('t_control_timeline_events');
+  localStorage.removeItem('reparto_ultimo_cierre');
+  localStorage.removeItem('reparto_modo_lectura');
+}
+
+// Clears absolutely everything: all stores/clients, delivery history, active delivery, POS caja sales, and resets config to clean state
+export function limpiarTodoDeFabrica(nuevoNombreTortilleria?: string): ConfigGeneral {
+  const cleanConfig: ConfigGeneral = {
+    ...DEFAULT_CONFIG,
+    nombreTortilleria: nuevoNombreTortilleria?.trim() || 'Mi Tortillería'
+  };
+
+  setRepartoActualId(null);
+  saveRepartos([]);
+  saveTiendas([]);
+  saveConfig(cleanConfig);
+
+  // Clear operational modules, cajas & historical registries
+  localStorage.removeItem('t_control_pos_sales');
+  localStorage.removeItem('t_control_produccion_log');
+  localStorage.removeItem('t_control_compras');
+  localStorage.removeItem('t_control_audit_logs');
+  localStorage.removeItem('t_control_timeline_events');
+  localStorage.removeItem('reparto_ultimo_cierre');
+  localStorage.removeItem('reparto_modo_lectura');
+
+  // Update tortilleria name in logged-in user profile if exists
+  const userStr = localStorage.getItem('t_control_logged_user');
+  if (userStr) {
+    try {
+      const parsedUser = JSON.parse(userStr);
+      parsedUser.tortilleria = cleanConfig.nombreTortilleria;
+      localStorage.setItem('t_control_logged_user', JSON.stringify(parsedUser));
+    } catch (e) {
+      console.warn('Error updating user tortilleria name in storage:', e);
+    }
+  }
+
+  return cleanConfig;
 }

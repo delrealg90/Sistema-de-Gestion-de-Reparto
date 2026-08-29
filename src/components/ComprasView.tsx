@@ -75,33 +75,7 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
     if (saved) {
       setCompras(JSON.parse(saved));
     } else {
-      // Seed initial high-quality purchase records for demo consistency
-      const seed: CompraRecord[] = [
-        {
-          id: 'compra_1',
-          fechaHora: new Date(Date.now() - 3600000 * 4).toLocaleString('es-MX', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' }),
-          proveedor: 'Minsa / Gruma',
-          producto: 'Harina de Maíz (Saco)',
-          cantidad: 20,
-          costoUnitario: 310.00,
-          total: 6200.00,
-          tipo: 'EFECTIVO',
-          comprador: user?.nombre || 'Administrador'
-        },
-        {
-          id: 'compra_2',
-          fechaHora: new Date(Date.now() - 3600000 * 24).toLocaleString('es-MX', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' }),
-          proveedor: 'Gas Metropolitano',
-          producto: 'Gas Licuado L.P. (L)',
-          cantidad: 450,
-          costoUnitario: 11.20,
-          total: 5040.00,
-          tipo: 'CREDITO',
-          comprador: user?.nombre || 'Administrador'
-        }
-      ];
-      localStorage.setItem('t_control_compras', JSON.stringify(seed));
-      setCompras(seed);
+      setCompras([]);
     }
   }, [user]);
 

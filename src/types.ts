@@ -8,14 +8,18 @@ export interface Tienda {
   nombre: string;
   ubicacion: string;
   precioBase: number; // Precio por kg específico de esta tienda (ej. $22.00)
+  precioFrijol?: number; // Precio base de frijol específico de esta tienda (ej. $18.00)
   notas: string;
   activo: boolean;
+  userId?: string;
+  createdBy?: string;
 }
 
 export interface FilaReparto {
   tiendaId: string;
   tiendaNombre: string;
-  precioBaseHistorico: number; // Guardar el precio que tenía en ese momento
+  precioBaseHistorico: number; // Guardar el precio de tortilla que tenía en ese momento
+  precioFrijolHistorico?: number; // Guardar el precio de frijol que tenía en ese momento
   kgManana: number;
   kgTarde: number;
   mediosKilos?: number; // Cantidad de paquetes de medio kg vendidos
@@ -45,6 +49,8 @@ export interface RepartoDia {
   totalDeudaPesos: number;
   createdAt: string;
   updatedAt: string;
+  userId?: string;
+  createdBy?: string;
 }
 
 export interface ConfigGeneral {
@@ -57,17 +63,25 @@ export interface ConfigGeneral {
   rutas: string[];
   nombreTortilleria: string;
   pantallaInicialDefault?: 'reparto' | 'dashboard' | 'produccion' | 'pos' | 'historial';
+  userId?: string;
+  updatedBy?: string;
 }
 
 export type UserRole = 'administrador' | 'repartidor' | 'produccion' | 'cajero';
 
 export interface UserAccount {
+  uid?: string;
+  userId?: string;
   email: string;
   nombre: string;
   role: UserRole;
   tortilleria: string;
   pin: string;
+  photoURL?: string;
+  authProvider?: string;
   passwordHash?: string;
   isGuest?: boolean;
+  lastLoginAt?: string;
+  createdAt?: string;
 }
 

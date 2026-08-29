@@ -28,6 +28,10 @@
         "nombreTortilleria": {
           "type": "string",
           "description": "Name of the business"
+        },
+        "userId": {
+          "type": "string",
+          "description": "User ID associated with this config"
         }
       },
       "required": ["precioKgDefault", "precioFrijolDefault", "precioOtrosDefault", "repartidores", "rutas", "nombreTortilleria"]
@@ -49,6 +53,10 @@
           "type": "number",
           "description": "Specific price base for this store"
         },
+        "precioFrijol": {
+          "type": "number",
+          "description": "Specific bean price base for this store"
+        },
         "notas": {
           "type": "string",
           "description": "Optional notes"
@@ -56,6 +64,10 @@
         "activo": {
           "type": "boolean",
           "description": "Whether this store is active"
+        },
+        "userId": {
+          "type": "string",
+          "description": "User ID of the store owner or manager"
         }
       },
       "required": ["nombre", "precioBase", "activo"]
@@ -112,6 +124,10 @@
         "updatedAt": {
           "type": "string",
           "description": "Timestamp of update"
+        },
+        "userId": {
+          "type": "string",
+          "description": "User ID of the delivery manager"
         }
       },
       "required": ["fecha", "repartidor", "ruta", "completado", "filas", "totalGeneralKg", "totalVentaPesos", "totalCobradoPesos", "totalDeudaPesos", "createdAt", "updatedAt"]
@@ -121,6 +137,14 @@
       "description": "User profile information",
       "type": "object",
       "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth unique User ID"
+        },
+        "userId": {
+          "type": "string",
+          "description": "User ID for database indexing"
+        },
         "email": {
           "type": "string",
           "description": "User email address"
@@ -140,6 +164,10 @@
         "pin": {
           "type": "string",
           "description": "Quick login 4-digit PIN"
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "User Google profile avatar URL"
         }
       },
       "required": ["email", "nombre", "role", "tortilleria", "pin"]

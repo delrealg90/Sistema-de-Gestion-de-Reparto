@@ -1,25 +1,156 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Config Collection Rules
+
+    // =========================================================================
+    // Reusable Global Security Primitives & Helpers (The Eight Pillars)
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Pillar 3: Path Variable Hardening (ID Poisoning Guard)
+    function isValidId(id) {
+      return id is string 
+        && id.size() > 0 
+        && id.size() <= 128 
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Pillar 2: Validation Blueprints (Anti-Update-Gap)
+
+    function isValidConfig(data) {
+      return data.nombreTortilleria is string 
+        && data.nombreTortilleria.size() > 0 
+        && data.nombreTortilleria.size() <= 120
+        && data.precioKgDefault is number 
+        && data.precioKgDefault >= 0
+        && data.precioFrijolDefault is number 
+        && data.precioFrijolDefault >= 0
+        && data.precioOtrosDefault is number 
+        && data.precioOtrosDefault >= 0
+        && data.repartidores is list 
+        && data.repartidores.size() <= 100
+        && data.rutas is list 
+        && data.rutas.size() <= 100
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128));
+    }
+
+    function isValidTienda(data) {
+      return data.nombre is string 
+        && data.nombre.size() > 0 
+        && data.nombre.size() <= 120
+        && data.precioBase is number 
+        && data.precioBase >= 0
+        && data.activo is bool
+        && (!('ubicacion' in data) || (data.ubicacion is string && data.ubicacion.size() <= 200))
+        && (!('precioFrijol' in data) || (data.precioFrijol is number && data.precioFrijol >= 0))
+        && (!('notas' in data) || (data.notas is string && data.notas.size() <= 500))
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128));
+    }
+
+    function isValidReparto(data) {
+      return data.fecha is string 
+        && data.fecha.size() >= 8 
+        && data.fecha.size() <= 30
+        && data.repartidor is string 
+        && data.repartidor.size() > 0 
+        && data.repartidor.size() <= 100
+        && data.ruta is string 
+        && data.ruta.size() > 0 
+        && data.ruta.size() <= 100
+        && data.completado is bool
+        && data.filas is list 
+        && data.filas.size() <= 300
+        && data.totalGeneralKg is number 
+        && data.totalGeneralKg >= 0
+        && data.totalVentaPesos is number 
+        && data.totalVentaPesos >= 0
+        && data.totalCobradoPesos is number 
+        && data.totalCobradoPesos >= 0
+        && data.totalDeudaPesos is number 
+        && data.totalDeudaPesos >= 0
+        && data.createdAt is string 
+        && data.createdAt.size() <= 50
+        && data.updatedAt is string 
+        && data.updatedAt.size() <= 50
+        && (!('observaciones' in data) || (data.observaciones is string && data.observaciones.size() <= 1000))
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128));
+    }
+
+    function isValidUsuario(data) {
+      return data.email is string 
+        && data.email.size() > 3 
+        && data.email.size() <= 120
+        && data.nombre is string 
+        && data.nombre.size() > 0 
+        && data.nombre.size() <= 120
+        && data.role is string 
+        && data.role.size() <= 50
+        && data.tortilleria is string 
+        && data.tortilleria.size() <= 120
+        && data.pin is string 
+        && data.pin.size() <= 10
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && (!('uid' in data) || (data.uid is string && data.uid.size() <= 128))
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128));
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // 1. Config Collection Rules
     match /config/{configId} {
-      allow read, write: if true;
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(configId) && isValidConfig(incoming());
+      allow update: if isSignedIn() && isValidId(configId) && isValidConfig(incoming());
+      allow delete: if false; // Persistent system configuration cannot be deleted
     }
 
-    // Tiendas Collection Rules
+    // 2. Tiendas Collection Rules
     match /tiendas/{tiendaId} {
-      allow read, write: if true;
+      allow get: if isSignedIn() && isValidId(tiendaId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(tiendaId) && isValidTienda(incoming());
+      allow update: if isSignedIn() && isValidId(tiendaId) && isValidTienda(incoming());
+      allow delete: if isSignedIn() && isValidId(tiendaId);
     }
 
-    // Repartos Collection Rules
+    // 3. Repartos Collection Rules
     match /repartos/{repartoId} {
-      allow read, write: if true;
+      allow get: if isSignedIn() && isValidId(repartoId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn() && isValidId(repartoId) && isValidReparto(incoming());
+      allow update: if isSignedIn() && isValidId(repartoId) && isValidReparto(incoming());
+      allow delete: if isSignedIn() && isValidId(repartoId);
     }
 
-    // Usuarios Collection Rules
+    // 4. Usuarios Collection Rules (Pillar 6: PII Isolation & Ownership)
     match /usuarios/{usuarioId} {
-      allow read, write: if true;
+      allow get: if isSignedIn() 
+        && isValidId(usuarioId) 
+        && (request.auth.uid == usuarioId || (resource != null && resource.data.email == request.auth.token.email));
+      allow list: if isSignedIn() 
+        && (resource.data.uid == request.auth.uid || resource.data.email == request.auth.token.email);
+      allow create: if isSignedIn() 
+        && isValidId(usuarioId) 
+        && (request.auth.uid == usuarioId || incoming().email == request.auth.token.email) 
+        && isValidUsuario(incoming());
+      allow update: if isSignedIn() 
+        && isValidId(usuarioId) 
+        && (request.auth.uid == usuarioId || existing().email == request.auth.token.email) 
+        && isValidUsuario(incoming());
+      allow delete: if false; // Profiles cannot be maliciously deleted
     }
   }
 }

@@ -100,15 +100,13 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
           <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500 font-bold">Bloqueo Seguro</span>
         </div>
         <button
-          onClick={() => {
-            if (confirm('¿Cerrar sesión de esta cuenta? Tendrás que ingresar correo y contraseña.')) {
-              onLogout();
-            }
-          }}
-          className="flex items-center gap-1.5 text-xs text-rose-400 hover:text-rose-300 font-bold bg-rose-950/20 border border-rose-900/30 px-3 py-1.5 rounded-xl transition-all"
+          type="button"
+          onClick={onLogout}
+          className="flex items-center gap-1.5 text-xs text-rose-400 hover:text-rose-300 font-bold bg-rose-950/20 hover:bg-rose-950/40 border border-rose-900/30 px-3 py-1.5 rounded-xl transition-all cursor-pointer"
+          title="Cerrar sesión e ir a la pantalla de acceso"
         >
           <LogOut className="w-3.5 h-3.5" />
-          <span>Cambiar Cuenta</span>
+          <span>Cerrar Sesión</span>
         </button>
       </div>
 
@@ -122,7 +120,16 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
             transition={{ duration: 4, repeat: Infinity }}
           />
           <div className="w-20 h-20 rounded-full bg-slate-900 border-2 border-slate-800 flex items-center justify-center text-3xl font-black relative overflow-hidden text-emerald-400 uppercase">
-            {user.nombre.substring(0, 2)}
+            {user.photoURL ? (
+              <img 
+                src={user.photoURL} 
+                alt={user.nombre} 
+                className="w-full h-full object-cover" 
+                referrerPolicy="no-referrer" 
+              />
+            ) : (
+              user.nombre.substring(0, 2)
+            )}
           </div>
           <div className="absolute -bottom-1 -right-1 bg-emerald-500 text-[#0F172A] p-1.5 rounded-full border-2 border-slate-950 shadow-md">
             <Lock className="w-3.5 h-3.5 stroke-[2.5]" />

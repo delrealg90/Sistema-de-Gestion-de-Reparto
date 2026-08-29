@@ -1,8 +1,16 @@
-const CACHE_NAME = 'tcontrol-pro-v1';
+const CACHE_NAME = 'gestion-reparto-v2';
 const ASSETS_TO_CACHE = [
   '/',
   '/index.html',
   '/manifest.json',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-192.png',
+  '/icon-maskable-512.png',
+  '/apple-touch-icon.png',
+  '/apple-touch-icon-precomposed.png',
+  '/favicon.png',
+  '/favicon.ico',
   '/icon.jpg'
 ];
 
@@ -35,15 +43,23 @@ self.addEventListener('fetch', (event) => {
   
   const url = new URL(event.request.url);
   
-  if (url.pathname.startsWith('/api') || url.hostname.includes('firestore.googleapis.com') || url.hostname.includes('identitytoolkit.googleapis.com')) {
+  // No interceptar peticiones a la API o autenticación/Firestore
+  if (
+    url.pathname.startsWith('/api') || 
+    url.hostname.includes('firestore.googleapis.com') || 
+    url.hostname.includes('identitytoolkit.googleapis.com') ||
+    url.hostname.includes('googleapis.com') ||
+    url.hostname.includes('firebaseio.com')
+  ) {
     return;
   }
 
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       if (cachedResponse) {
+        // En background actualizar la caché si hay conexión
         fetch(event.request).then((networkResponse) => {
-          if (networkResponse.status === 200) {
+          if (networkResponse && networkResponse.status === 200) {
             caches.open(CACHE_NAME).then((cache) => {
               cache.put(event.request, networkResponse);
             });

@@ -66,24 +66,7 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
     if (saved) {
       setVentasHoy(JSON.parse(saved));
     } else {
-      // Seed initial mock direct sales for presentation
-      const seed: POSVentaDirecta[] = [
-        {
-          id: 'pos_1',
-          fechaHora: new Date(Date.now() - 1500000).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }),
-          items: [
-            { id: 'tortilla_normal', nombre: 'Tortilla Normal (Kg)', precio: config.precioKgDefault, cantidad: 2.5, esPorPeso: true },
-            { id: 'frijol', nombre: 'Frijol Cocido (Pza)', precio: config.precioFrijolDefault, cantidad: 1, esPorPeso: false }
-          ],
-          subtotal: (2.5 * config.precioKgDefault) + config.precioFrijolDefault,
-          total: (2.5 * config.precioKgDefault) + config.precioFrijolDefault,
-          pagoCon: 100,
-          cambio: 100 - ((2.5 * config.precioKgDefault) + config.precioFrijolDefault),
-          cajero: user?.nombre || 'Cajero'
-        }
-      ];
-      localStorage.setItem('t_control_pos_sales', JSON.stringify(seed));
-      setVentasHoy(seed);
+      setVentasHoy([]);
     }
   }, [config, user]);
 

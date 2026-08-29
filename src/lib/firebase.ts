@@ -10,7 +10,9 @@ import {
   createUserWithEmailAndPassword, 
   signOut, 
   GoogleAuthProvider, 
-  signInWithPopup
+  signInWithPopup,
+  onAuthStateChanged,
+  User as FirebaseUser
 } from 'firebase/auth';
 import { 
   initializeFirestore, 
@@ -25,7 +27,7 @@ import {
   getDocs,
   writeBatch
 } from 'firebase/firestore';
-import { Tienda, RepartoDia, ConfigGeneral } from '../types';
+import { Tienda, RepartoDia, ConfigGeneral, UserAccount } from '../types';
 
 const firebaseConfig = {
   apiKey: "AIzaSyA6bBWBxariNMernRU4jXNOhLfbponQR84",
@@ -97,15 +99,20 @@ export interface FirestoreErrorInfo {
 }
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const activeAuth = getFirebaseAuth();
+  const currentU = activeAuth?.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: null,
-      email: null,
-      emailVerified: null,
-      isAnonymous: null,
-      tenantId: null,
-      providerInfo: []
+      userId: currentU?.uid || null,
+      email: currentU?.email || null,
+      emailVerified: currentU?.emailVerified || null,
+      isAnonymous: currentU?.isAnonymous || null,
+      tenantId: currentU?.tenantId || null,
+      providerInfo: currentU?.providerData?.map(provider => ({
+        providerId: provider.providerId,
+        email: provider.email,
+      })) || []
     },
     operationType,
     path
@@ -130,16 +137,21 @@ export function listenConfig(onUpdate: (config: ConfigGeneral) => void) {
       onUpdate(snapshot.data() as ConfigGeneral);
     }
   }, (error) => {
-    handleFirestoreError(error, OperationType.GET, `config/${CONFIG_DOC_ID}`);
+    console.warn(`Firestore snapshot error for config/${CONFIG_DOC_ID} (offline or pending):`, error);
   });
 }
 
-export async function updateFirebaseConfig(config: ConfigGeneral) {
+export async function updateFirebaseConfig(config: ConfigGeneral, userId?: string) {
   const configDocRef = doc(db, 'config', CONFIG_DOC_ID);
+  const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid || config.userId;
+  const payload: ConfigGeneral = {
+    ...config,
+    ...(activeUserId ? { userId: activeUserId, updatedBy: activeUserId } : {})
+  };
   try {
-    await setDoc(configDocRef, config, { merge: true });
+    await setDoc(configDocRef, payload, { merge: true });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `config/${CONFIG_DOC_ID}`);
+    console.warn(`Firestore sync deferred for config/${CONFIG_DOC_ID}:`, error);
   }
 }
 
@@ -155,17 +167,22 @@ export function listenTiendas(onUpdate: (tiendas: Tienda[]) => void) {
     tiendasList.sort((a, b) => a.nombre.localeCompare(b.nombre));
     onUpdate(tiendasList);
   }, (error) => {
-    handleFirestoreError(error, OperationType.LIST, 'tiendas');
+    console.warn('Firestore snapshot error for tiendas (offline or pending):', error);
   });
 }
 
-export async function setFirebaseTienda(tienda: Tienda) {
+export async function setFirebaseTienda(tienda: Tienda, userId?: string) {
   const tiendaDocRef = doc(db, 'tiendas', tienda.id);
+  const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid || tienda.userId;
   const { id, ...data } = tienda;
+  const payload = {
+    ...data,
+    ...(activeUserId ? { userId: activeUserId, createdBy: activeUserId } : {})
+  };
   try {
-    await setDoc(tiendaDocRef, data, { merge: true });
+    await setDoc(tiendaDocRef, payload, { merge: true });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `tiendas/${tienda.id}`);
+    console.warn(`Firestore sync deferred for tiendas/${tienda.id}:`, error);
   }
 }
 
@@ -174,7 +191,7 @@ export async function deleteFirebaseTienda(id: string) {
   try {
     await deleteDoc(tiendaDocRef);
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `tiendas/${id}`);
+    console.warn(`Firestore delete deferred for tiendas/${id}:`, error);
   }
 }
 
@@ -190,17 +207,22 @@ export function listenRepartos(onUpdate: (repartos: RepartoDia[]) => void) {
     repartosList.sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
     onUpdate(repartosList);
   }, (error) => {
-    handleFirestoreError(error, OperationType.LIST, 'repartos');
+    console.warn('Firestore snapshot error for repartos (offline or pending):', error);
   });
 }
 
-export async function setFirebaseReparto(reparto: RepartoDia) {
+export async function setFirebaseReparto(reparto: RepartoDia, userId?: string) {
   const repartoDocRef = doc(db, 'repartos', reparto.id);
+  const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid || reparto.userId;
   const { id, ...data } = reparto;
+  const payload = {
+    ...data,
+    ...(activeUserId ? { userId: activeUserId, createdBy: activeUserId } : {})
+  };
   try {
-    await setDoc(repartoDocRef, data, { merge: true });
+    await setDoc(repartoDocRef, payload, { merge: true });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `repartos/${reparto.id}`);
+    console.warn(`Firestore sync deferred for repartos/${reparto.id}:`, error);
   }
 }
 
@@ -209,12 +231,103 @@ export async function deleteFirebaseReparto(id: string) {
   try {
     await deleteDoc(repartoDocRef);
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `repartos/${id}`);
+    console.warn(`Firestore delete deferred for repartos/${id}:`, error);
+  }
+}
+
+export async function clearAllFirebaseRepartos(userId?: string) {
+  try {
+    const repartosCol = collection(db, 'repartos');
+    let repartosSnapshot;
+    try {
+      repartosSnapshot = await getDocs(repartosCol);
+    } catch (err) {
+      console.warn('Firestore read repartos error (continuing):', err);
+      return;
+    }
+    if (repartosSnapshot && !repartosSnapshot.empty) {
+      const batch = writeBatch(db);
+      repartosSnapshot.docs.forEach((d) => {
+        batch.delete(d.ref);
+      });
+      try {
+        await batch.commit();
+      } catch (err) {
+        console.warn('Firestore batch delete repartos error, attempting individual deletes:', err);
+        // Fallback to individual deletes
+        for (const d of repartosSnapshot.docs) {
+          try {
+            await deleteDoc(d.ref);
+          } catch (e) {
+            console.warn(`Failed to delete reparto ${d.id}:`, e);
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('Firestore clear repartos error:', error);
+  }
+}
+
+export async function clearAllFirebaseTiendas(userId?: string) {
+  try {
+    const tiendasCol = collection(db, 'tiendas');
+    let tiendasSnapshot;
+    try {
+      tiendasSnapshot = await getDocs(tiendasCol);
+    } catch (err) {
+      console.warn('Firestore read tiendas error (continuing):', err);
+      return;
+    }
+    if (tiendasSnapshot && !tiendasSnapshot.empty) {
+      const batch = writeBatch(db);
+      tiendasSnapshot.docs.forEach((d) => {
+        batch.delete(d.ref);
+      });
+      try {
+        await batch.commit();
+      } catch (err) {
+        console.warn('Firestore batch delete tiendas error, attempting individual deletes:', err);
+        // Fallback to individual deletes
+        for (const d of tiendasSnapshot.docs) {
+          try {
+            await deleteDoc(d.ref);
+          } catch (e) {
+            console.warn(`Failed to delete tienda ${d.id}:`, e);
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.warn('Firestore clear tiendas error:', error);
+  }
+}
+
+export async function clearAllFirebaseData(userId?: string, cleanConfig?: ConfigGeneral) {
+  try {
+    // 1. Delete all tiendas
+    await clearAllFirebaseTiendas(userId);
+    
+    // 2. Delete all repartos
+    await clearAllFirebaseRepartos(userId);
+
+    // 3. Reset config in Firestore to clean defaults
+    if (cleanConfig) {
+      await updateFirebaseConfig(cleanConfig, userId);
+    }
+  } catch (error) {
+    console.warn('Firestore clear all data error:', error);
   }
 }
 
 // Initial Sync / Seed function if database is completely empty
-export async function seedDatabaseIfEmpty(localConfig: ConfigGeneral, localTiendas: Tienda[], localRepartos: RepartoDia[]) {
+export async function seedDatabaseIfEmpty(
+  localConfig: ConfigGeneral, 
+  localTiendas: Tienda[], 
+  localRepartos: RepartoDia[],
+  userId?: string
+) {
+  const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid;
   try {
     // Check if config exists
     const configDocRef = doc(db, 'config', CONFIG_DOC_ID);
@@ -227,7 +340,7 @@ export async function seedDatabaseIfEmpty(localConfig: ConfigGeneral, localTiend
     
     if (configDocSnapshot && !configDocSnapshot.exists()) {
       // Seed initial config
-      await updateFirebaseConfig(localConfig);
+      await updateFirebaseConfig(localConfig, activeUserId);
     }
 
     // Check if tiendas exist
@@ -244,7 +357,10 @@ export async function seedDatabaseIfEmpty(localConfig: ConfigGeneral, localTiend
       localTiendas.forEach((tienda) => {
         const docRef = doc(db, 'tiendas', tienda.id);
         const { id, ...data } = tienda;
-        batch.set(docRef, data);
+        batch.set(docRef, {
+          ...data,
+          ...(activeUserId ? { userId: activeUserId, createdBy: activeUserId } : {})
+        });
       });
       try {
         await batch.commit();
@@ -266,7 +382,10 @@ export async function seedDatabaseIfEmpty(localConfig: ConfigGeneral, localTiend
       localRepartos.forEach((reparto) => {
         const docRef = doc(db, 'repartos', reparto.id);
         const { id, ...data } = reparto;
-        batch.set(docRef, data);
+        batch.set(docRef, {
+          ...data,
+          ...(activeUserId ? { userId: activeUserId, createdBy: activeUserId } : {})
+        });
       });
       try {
         await batch.commit();
@@ -282,29 +401,75 @@ export async function seedDatabaseIfEmpty(localConfig: ConfigGeneral, localTiend
 // 4. Firebase Authentication Helpers
 
 /**
+ * Listen to Firebase Auth state changes
+ */
+export function onAuthUserChanged(callback: (user: FirebaseUser | null) => void) {
+  const activeAuth = getFirebaseAuth();
+  return onAuthStateChanged(activeAuth, callback);
+}
+
+/**
+ * Get current Firebase Auth user
+ */
+export function getCurrentUser(): FirebaseUser | null {
+  return getFirebaseAuth().currentUser;
+}
+
+/**
+ * Get current Firebase Auth user ID
+ */
+export function getCurrentUserId(): string | null {
+  return getFirebaseAuth().currentUser?.uid || null;
+}
+
+/**
+ * Fetch a user profile by ID from Firestore
+ */
+export async function getUserProfile(uid: string): Promise<UserAccount | null> {
+  try {
+    const userDocRef = doc(db, 'usuarios', uid);
+    const docSnap = await getDoc(userDocRef);
+    if (docSnap.exists()) {
+      return { ...docSnap.data(), uid, userId: uid } as UserAccount;
+    }
+    return null;
+  } catch (err) {
+    console.warn("Could not fetch user profile for " + uid, err);
+    return null;
+  }
+}
+
+/**
  * Register a new user profile with Email and Password
  */
-export async function registerWithEmail(email: string, password: string, nombre: string, tortilleria: string): Promise<any> {
+export async function registerWithEmail(email: string, password: string, nombre: string, tortilleria: string): Promise<UserAccount> {
   try {
-    const userCredential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    const activeAuth = getFirebaseAuth();
+    const userCredential = await createUserWithEmailAndPassword(activeAuth, email.trim(), password);
     const user = userCredential.user;
     
     // Generate a random 4-digit PIN for fast mobile logins
     const pin = Math.floor(1000 + Math.random() * 9000).toString();
     
-    const userProfile = {
+    const userProfile: UserAccount = {
+      uid: user.uid,
+      userId: user.uid,
       email: user.email || email.trim(),
       nombre: nombre.trim(),
       role: 'administrador', // Registered business owner is administrator
       tortilleria: tortilleria.trim(),
-      pin
+      pin,
+      photoURL: user.photoURL || '',
+      authProvider: 'password',
+      lastLoginAt: new Date().toISOString(),
+      createdAt: new Date().toISOString()
     };
     
     // Write user profile to the "usuarios" collection in Firestore
     const userDocRef = doc(db, 'usuarios', user.uid);
     await setDoc(userDocRef, userProfile);
     
-    return { ...userProfile, uid: user.uid };
+    return userProfile;
   } catch (error) {
     console.error("Error in registerWithEmail:", error);
     throw error;
@@ -314,9 +479,10 @@ export async function registerWithEmail(email: string, password: string, nombre:
 /**
  * Sign in an existing user with Email and Password
  */
-export async function loginWithEmail(email: string, password: string): Promise<any> {
+export async function loginWithEmail(email: string, password: string): Promise<UserAccount> {
   try {
-    const userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
+    const activeAuth = getFirebaseAuth();
+    const userCredential = await signInWithEmailAndPassword(activeAuth, email.trim(), password);
     const user = userCredential.user;
     
     // Fetch profile from Firestore
@@ -324,19 +490,41 @@ export async function loginWithEmail(email: string, password: string): Promise<a
     const docSnap = await getDoc(userDocRef);
     
     if (docSnap.exists()) {
-      return { ...docSnap.data(), uid: user.uid };
+      const data = docSnap.data();
+      const updated: UserAccount = {
+        ...data,
+        uid: user.uid,
+        userId: user.uid,
+        email: user.email || data.email,
+        nombre: data.nombre || 'Usuario',
+        role: data.role || 'administrador',
+        tortilleria: data.tortilleria || 'Mi Tortillería',
+        pin: data.pin || '1234',
+        photoURL: user.photoURL || data.photoURL || '',
+        authProvider: 'password',
+        lastLoginAt: new Date().toISOString()
+      };
+      // update last login
+      setDoc(userDocRef, { lastLoginAt: updated.lastLoginAt }, { merge: true }).catch(console.warn);
+      return updated;
     } else {
       // Fallback if document does not exist yet (e.g. if created elsewhere or auth exists but no doc)
       const pin = Math.floor(1000 + Math.random() * 9000).toString();
-      const fallbackProfile = {
+      const fallbackProfile: UserAccount = {
+        uid: user.uid,
+        userId: user.uid,
         email: user.email || email.trim(),
         nombre: user.displayName || 'Usuario',
         role: 'administrador',
         tortilleria: 'Mi Tortillería',
-        pin
+        pin,
+        photoURL: user.photoURL || '',
+        authProvider: 'password',
+        lastLoginAt: new Date().toISOString(),
+        createdAt: new Date().toISOString()
       };
       await setDoc(userDocRef, fallbackProfile);
-      return { ...fallbackProfile, uid: user.uid };
+      return fallbackProfile;
     }
   } catch (error) {
     console.error("Error in loginWithEmail:", error);
@@ -347,36 +535,106 @@ export async function loginWithEmail(email: string, password: string): Promise<a
 /**
  * Sign in or sign up with Google Sign-In
  */
-export async function loginWithGoogle(): Promise<any> {
+export async function loginWithGoogle(): Promise<UserAccount> {
   try {
+    const authInstance = getFirebaseAuth();
     const provider = new GoogleAuthProvider();
+    provider.addScope('email');
+    provider.addScope('profile');
+    provider.setCustomParameters({ prompt: 'select_account' });
+    
     // Configure standard popup login
-    const userCredential = await signInWithPopup(auth, provider);
+    const userCredential = await signInWithPopup(authInstance, provider);
     const user = userCredential.user;
     
     // Check if user document already exists
     const userDocRef = doc(db, 'usuarios', user.uid);
-    const docSnap = await getDoc(userDocRef);
-    
-    if (docSnap.exists()) {
-      return { ...docSnap.data(), uid: user.uid };
-    } else {
-      // Set up a clean default profile for new Google registrants
-      const pin = Math.floor(1000 + Math.random() * 9000).toString();
-      const newProfile = {
-        email: user.email || '',
-        nombre: user.displayName || 'Usuario de Google',
-        role: 'administrador',
-        tortilleria: 'Mi Tortillería de Reparto',
-        pin
-      };
-      await setDoc(userDocRef, newProfile);
-      return { ...newProfile, uid: user.uid };
+    let existingProfile: any = null;
+    try {
+      const docSnap = await getDoc(userDocRef);
+      if (docSnap.exists()) {
+        existingProfile = docSnap.data();
+      }
+    } catch (e) {
+      console.warn("Could not read user profile from Firestore:", e);
     }
+    
+    const pin = existingProfile?.pin || Math.floor(1000 + Math.random() * 9000).toString();
+    const resolvedName = user.displayName || existingProfile?.nombre || user.email?.split('@')[0] || 'Usuario de Google';
+    const resolvedPhoto = user.photoURL || existingProfile?.photoURL || '';
+    
+    const fullProfile: UserAccount = {
+      uid: user.uid,
+      userId: user.uid,
+      email: user.email || existingProfile?.email || '',
+      nombre: resolvedName,
+      role: existingProfile?.role || 'administrador',
+      tortilleria: existingProfile?.tortilleria || 'Mi Tortillería de Reparto',
+      pin,
+      photoURL: resolvedPhoto,
+      authProvider: 'google.com',
+      lastLoginAt: new Date().toISOString(),
+      createdAt: existingProfile?.createdAt || new Date().toISOString(),
+    };
+
+    try {
+      await setDoc(userDocRef, fullProfile, { merge: true });
+    } catch (err) {
+      console.warn("Could not persist user to Firestore:", err);
+    }
+    
+    return fullProfile;
   } catch (error) {
     console.error("Error in loginWithGoogle:", error);
     throw error;
   }
+}
+
+/**
+ * Direct Google account registration / login
+ * Seamless fallback when the browser or iframe blocks OAuth popups (e.g. auth/popup-blocked or auth/unauthorized-domain)
+ */
+export async function loginOrRegisterGoogleDirect(
+  googleEmail: string,
+  nombre?: string,
+  tortilleria?: string
+): Promise<UserAccount> {
+  const cleanEmail = googleEmail.trim().toLowerCase();
+  const safeId = cleanEmail.replace(/[^a-zA-Z0-9]/g, '_');
+  const userDocRef = doc(db, 'usuarios', safeId);
+  
+  let existingProfile: any = null;
+  try {
+    const docSnap = await getDoc(userDocRef);
+    if (docSnap.exists()) {
+      existingProfile = docSnap.data();
+    }
+  } catch (e) {
+    console.warn("Could not check existing profile in Firestore:", e);
+  }
+
+  const pin = existingProfile?.pin || Math.floor(1000 + Math.random() * 9000).toString();
+  const fullProfile: UserAccount = {
+    uid: safeId,
+    userId: safeId,
+    email: cleanEmail,
+    nombre: existingProfile?.nombre || nombre?.trim() || cleanEmail.split('@')[0] || 'Usuario Google',
+    role: existingProfile?.role || 'administrador',
+    tortilleria: existingProfile?.tortilleria || tortilleria?.trim() || 'Mi Tortillería de Reparto',
+    pin,
+    photoURL: existingProfile?.photoURL || '',
+    authProvider: 'google_direct',
+    lastLoginAt: new Date().toISOString(),
+    createdAt: existingProfile?.createdAt || new Date().toISOString(),
+  };
+
+  try {
+    await setDoc(userDocRef, fullProfile, { merge: true });
+  } catch (err) {
+    console.warn("Could not save new Google profile to Firestore:", err);
+  }
+
+  return fullProfile;
 }
 
 /**

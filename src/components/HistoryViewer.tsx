@@ -26,20 +26,24 @@ import {
   Map, 
   MessageSquare,
   TrendingUp,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Trash2,
+  AlertTriangle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface HistoryViewerProps {
   repartos: RepartoDia[];
   config: ConfigGeneral;
+  onEliminarReparto?: (id: string) => void;
 }
 
-export default function HistoryViewer({ repartos, config }: HistoryViewerProps) {
+export default function HistoryViewer({ repartos, config, onEliminarReparto }: HistoryViewerProps) {
   const [repartoSeleccionado, setRepartoSeleccionado] = useState<RepartoDia | null>(null);
   const [filtroFecha, setFiltroFecha] = useState('');
   const [filtroRepartidor, setFiltroRepartidor] = useState('');
   const [verEstadisticas, setVerEstadisticas] = useState(false);
+  const [repartoAEliminar, setRepartoAEliminar] = useState<RepartoDia | null>(null);
 
   // Calcular estadísticas de consumo por tienda
   const estadisticasTiendas = useMemo(() => {
@@ -380,7 +384,7 @@ export default function HistoryViewer({ repartos, config }: HistoryViewerProps) 
                   </div>
 
                   {/* SUMMARY COLUMNS IN HISTORY BLOCK */}
-                  <div className="flex gap-4 self-end md:self-auto shrink-0 w-full md:w-auto justify-between md:justify-end border-t md:border-t-0 pt-3 md:pt-0 border-gray-50 dark:border-slate-800">
+                  <div className="flex gap-4 self-end md:self-auto shrink-0 w-full md:w-auto justify-between md:justify-end border-t md:border-t-0 pt-3 md:pt-0 border-gray-50 dark:border-slate-800 items-center">
                     <div className="text-right">
                       <div className="text-sm font-black text-gray-900 dark:text-white font-mono">${reparto.totalVentaPesos.toFixed(2)}</div>
                       <div className="text-[9px] font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">Total Venta</div>
@@ -395,7 +399,22 @@ export default function HistoryViewer({ repartos, config }: HistoryViewerProps) 
                       </div>
                       <div className="text-[9px] font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">Pendiente</div>
                     </div>
-                    <div className="flex items-center pl-2 text-gray-300 dark:text-slate-600 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors hidden md:block">
+                    
+                    {onEliminarReparto && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRepartoAEliminar(reparto);
+                        }}
+                        title="Eliminar este reparto"
+                        className="p-2 text-rose-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+
+                    <div className="flex items-center pl-1 text-gray-300 dark:text-slate-600 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors hidden md:block">
                       <ChevronRight className="w-5 h-5" />
                     </div>
                   </div>
@@ -417,7 +436,17 @@ export default function HistoryViewer({ repartos, config }: HistoryViewerProps) 
               <ArrowLeft className="w-4 h-4" /> Regresar al Historial
             </button>
 
-            <div className="flex gap-2">
+            <div className="flex gap-2 items-center">
+              {onEliminarReparto && (
+                <button
+                  type="button"
+                  onClick={() => setRepartoAEliminar(repartoSeleccionado)}
+                  className="bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/50 font-bold py-2.5 px-3.5 rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer border border-rose-200/50 dark:border-rose-900/50"
+                >
+                  <Trash2 className="w-4 h-4" /> Eliminar Reparto
+                </button>
+              )}
+
               <button
                 onClick={() => exportarAExcel(repartoSeleccionado)}
                 className="bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer border border-blue-200/50 dark:border-blue-900/50"
@@ -505,7 +534,18 @@ export default function HistoryViewer({ repartos, config }: HistoryViewerProps) 
                         <td className="py-3 px-2 text-center font-mono">{fila.kgTarde > 0 ? `${fila.kgTarde} kg` : '—'}</td>
                         <td className="py-3 px-2 text-center font-mono text-emerald-600 dark:text-emerald-400">{fila.mediosKilos && fila.mediosKilos > 0 ? `${fila.mediosKilos} pq` : '—'}</td>
                         <td className="py-3 px-2 text-center font-mono text-rose-600 dark:text-rose-400">{fila.cambios > 0 ? `${fila.cambios} kg` : '—'}</td>
-                        <td className="py-3 px-2 text-center font-mono">{fila.frijol > 0 ? `${fila.frijol} pz` : '—'}</td>
+                        <td className="py-3 px-2 text-center font-mono">
+                          {fila.frijol > 0 || (fila.mermaFrijol && fila.mermaFrijol > 0) ? (
+                            <div className="flex flex-col items-center justify-center">
+                              {fila.frijol > 0 && <span className="text-amber-800 dark:text-amber-300 font-bold">{fila.frijol} pz</span>}
+                              {fila.mermaFrijol && fila.mermaFrijol > 0 ? (
+                                <span className="text-[9px] text-rose-600 dark:text-rose-400 font-bold bg-rose-50 dark:bg-rose-950/40 px-1 rounded mt-0.5">
+                                  -{fila.mermaFrijol} dev
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : '—'}
+                        </td>
                         <td className="py-3 px-2 text-center font-mono text-orange-600 dark:text-orange-400">{fila.totopos && fila.totopos > 0 ? `${fila.totopos} pz` : '—'}</td>
                         <td className="py-3 px-2 text-center font-mono text-red-600 dark:text-red-400">{fila.salsas && fila.salsas > 0 ? `${fila.salsas} pz` : '—'}</td>
                         <td className="py-3 px-2 text-center font-mono">{fila.otros > 0 ? `$${fila.otros}` : '—'}</td>
@@ -558,6 +598,67 @@ export default function HistoryViewer({ repartos, config }: HistoryViewerProps) 
           </div>
         </div>
       )}
+
+      {/* CONFIRMATION MODAL: DELETE REPARTO */}
+      <AnimatePresence>
+        {repartoAEliminar && (
+          <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="absolute inset-0" onClick={() => setRepartoAEliminar(null)} />
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative z-10 bg-white dark:bg-slate-900 rounded-2xl border border-rose-200 dark:border-rose-900/50 p-6 max-w-md w-full space-y-4 shadow-xl"
+            >
+              <div className="flex items-start gap-3">
+                <div className="p-3 bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400 rounded-2xl shrink-0">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-rose-900 dark:text-rose-300 text-base">
+                    ¿Eliminar esta Hoja de Reparto?
+                  </h3>
+                  <p className="text-xs text-rose-700 dark:text-rose-400 mt-1">
+                    Se borrará el registro del <strong>{repartoAEliminar.fecha}</strong> ({repartoAEliminar.ruta} - {repartoAEliminar.repartidor}) de forma permanente.
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl text-xs space-y-1 text-slate-600 dark:text-slate-300">
+                <div>Total Venta: <strong className="text-slate-900 dark:text-white font-mono">${repartoAEliminar.totalVentaPesos.toFixed(2)}</strong></div>
+                <div>Monto Cobrado: <strong className="text-emerald-600 dark:text-emerald-400 font-mono">${repartoAEliminar.totalCobradoPesos.toFixed(2)}</strong></div>
+                <div>Tiendas incluidas: <strong>{repartoAEliminar.filas.length}</strong></div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRepartoAEliminar(null)}
+                  className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = repartoAEliminar.id;
+                    if (onEliminarReparto) {
+                      onEliminarReparto(id);
+                    }
+                    if (repartoSeleccionado && repartoSeleccionado.id === id) {
+                      setRepartoSeleccionado(null);
+                    }
+                    setRepartoAEliminar(null);
+                  }}
+                  className="px-4 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs cursor-pointer flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Sí, Eliminar Reparto
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
     </div>
   );
