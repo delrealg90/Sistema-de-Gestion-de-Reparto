@@ -34,10 +34,21 @@ import {
   User,
   Shield,
   Layers,
-  Sparkles
+  Sparkles,
+  ChevronRight,
+  Info,
+  Fingerprint,
+  ScanFace
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getAppShareUrl, getWhatsAppShareText } from '../utils/share';
+import { 
+  checkBiometryAvailability, 
+  isBiometricUnlockEnabled, 
+  setBiometricUnlockEnabled, 
+  performBiometricAuth,
+  BiometryInfo 
+} from '../utils/biometrics';
 
 interface SettingsPanelProps {
   config: ConfigGeneral;
@@ -53,7 +64,7 @@ interface SettingsPanelProps {
   onRegisterAccount?: () => void;
 }
 
-type SettingsSection = 'negocio' | 'datos' | 'movil' | 'cuenta';
+type SettingsSection = 'general' | 'datos' | 'movil' | 'cuenta';
 
 export default function SettingsPanel({
   config,
@@ -67,7 +78,7 @@ export default function SettingsPanel({
   onOpenShareModal,
   onOpenInstallModal
 }: SettingsPanelProps) {
-  const [activeSection, setActiveSection] = useState<SettingsSection>('negocio');
+  const [activeSection, setActiveSection] = useState<SettingsSection>('general');
 
   // Business & Pricing state
   const [nombreTortilleria, setNombreTortilleria] = useState(config.nombreTortilleria);
@@ -83,9 +94,9 @@ export default function SettingsPanel({
   const [rutas, setRutas] = useState<string[]>(config.rutas);
   const [nuevaRuta, setNuevaRuta] = useState('');
 
-  // Modals & Process state
-  const [showClearHistoryModal, setShowClearHistoryModal] = useState(false);
-  const [showResetAllModal, setShowResetAllModal] = useState(false);
+  // Modals & Process state for Data Administration
+  const [showAdminDataModal, setShowAdminDataModal] = useState(false);
+  const [adminActionType, setAdminActionType] = useState<'CLEAR_HISTORY' | 'FACTORY_RESET' | null>(null);
   const [showLogoutConfirmModal, setShowLogoutConfirmModal] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingMessage, setProcessingMessage] = useState('');
@@ -103,6 +114,61 @@ export default function SettingsPanel({
   const [isImmersive, setIsImmersive] = useState<boolean>(() => {
     return typeof document !== 'undefined' && !!document.fullscreenElement;
   });
+
+  // Biometric authentication state
+  const [biometricEnabled, setBiometricEnabled] = useState<boolean>(() => isBiometricUnlockEnabled());
+  const [biometricInfo, setBiometricInfo] = useState<BiometryInfo | null>(null);
+  const [isCheckingBiometrics, setIsCheckingBiometrics] = useState<boolean>(true);
+  const [isTestingBiometric, setIsTestingBiometric] = useState<boolean>(false);
+
+  useEffect(() => {
+    let mounted = true;
+    checkBiometryAvailability()
+      .then((info) => {
+        if (mounted) {
+          setBiometricInfo(info);
+          setIsCheckingBiometrics(false);
+        }
+      })
+      .catch(() => {
+        if (mounted) setIsCheckingBiometrics(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const handleToggleBiometric = async () => {
+    if (!biometricEnabled) {
+      // Trying to enable: prompt for confirmation test
+      setIsTestingBiometric(true);
+      const res = await performBiometricAuth('Verifica tu huella o rostro para activar el acceso biométrico');
+      setIsTestingBiometric(false);
+      if (res.success) {
+        setBiometricEnabled(true);
+        setBiometricUnlockEnabled(true);
+        showFeedback('¡Desbloqueo biométrico (FaceID/Huella) activado con éxito!');
+      } else {
+        showFeedback(res.error || 'No se completó la verificación biométrica.', 'error');
+      }
+    } else {
+      // Disable
+      setBiometricEnabled(false);
+      setBiometricUnlockEnabled(false);
+      showFeedback('Desbloqueo biométrico desactivado.');
+    }
+  };
+
+  const handleTestBiometric = async () => {
+    setIsTestingBiometric(true);
+    const res = await performBiometricAuth('Prueba de autenticación biométrica en curso');
+    setIsTestingBiometric(false);
+    if (res.success) {
+      showFeedback('¡Autenticación biométrica correcta y verificada!');
+    } else {
+      showFeedback(res.error || 'Prueba biométrica no completada.', 'error');
+    }
+  };
 
   useEffect(() => {
     const handleFSChange = () => {
@@ -129,7 +195,7 @@ export default function SettingsPanel({
         } else if ((document.documentElement as any).webkitRequestFullscreen) {
           await (document.documentElement as any).webkitRequestFullscreen();
         } else if ((document.documentElement as any).msRequestFullscreen) {
-          await (document.documentElement as any).msRequestFullscreen();
+          await document.documentElement.requestFullscreen();
         }
       } else {
         if (document.exitFullscreen) {
@@ -160,7 +226,7 @@ export default function SettingsPanel({
       pantallaInicialDefault: pantallaInicialDefault as any
     };
     onSaveConfig(updatedConfig);
-    showFeedback('¡Parámetros de negocio y precios guardados con éxito!');
+    showFeedback('¡Parámetros y precios guardados con éxito!');
   };
 
   // Rider actions
@@ -225,7 +291,7 @@ export default function SettingsPanel({
       setTimeout(() => {
         setSyncStatus('IDLE');
       }, 3000);
-    }, 2000);
+    }, 1800);
   };
 
   // Backup actions
@@ -270,73 +336,65 @@ export default function SettingsPanel({
     reader.readAsText(file);
   };
 
-  // Safe History Cleanup
-  const handleExecuteClearHistory = async () => {
+  // Execute admin data action
+  const handleExecuteAdminAction = async () => {
+    if (!adminActionType) return;
+    
     try {
       setIsProcessing(true);
-      setProcessingMessage('Limpiando repartos, cortes de caja y bitácoras en Firestore y almacenamiento local...');
-      if (onClearHistoryOnly) {
-        await onClearHistoryOnly();
+      if (adminActionType === 'CLEAR_HISTORY') {
+        setProcessingMessage('Limpiando historial de repartos y cortes de caja...');
+        if (onClearHistoryOnly) {
+          await onClearHistoryOnly();
+        }
+        setShowAdminDataModal(false);
+        setAdminActionType(null);
+        showFeedback('Historial de repartos y cortes de caja limpiado con éxito.');
+      } else if (adminActionType === 'FACTORY_RESET') {
+        setProcessingMessage('Restableciendo sistema de fábrica por completo...');
+        await onClearAllData();
+        setShowAdminDataModal(false);
+        setAdminActionType(null);
+        showFeedback('Sistema restablecido de fábrica con éxito.');
       }
-      setShowClearHistoryModal(false);
-      showFeedback('Historial de repartos y cortes de caja limpiado con éxito.');
     } catch (err) {
-      console.warn('Error clearing history:', err);
-      showFeedback('Hubo un problema al limpiar el historial.', 'error');
+      console.warn('Error executing admin action:', err);
+      showFeedback('Hubo un problema al ejecutar la acción de administración.', 'error');
     } finally {
       setIsProcessing(false);
       setProcessingMessage('');
     }
   };
-
-  // Factory Reset / Clean System
-  const handleLimpiarSistema = async () => {
-    try {
-      setIsProcessing(true);
-      setProcessingMessage('Restableciendo sistema de fábrica: borrando repartos, cajas, clientes y configuración en Firestore...');
-      await onClearAllData();
-      setShowResetAllModal(false);
-      showFeedback('Sistema restablecido de fábrica con éxito. Todo listo para un inicio limpio.');
-    } catch (err) {
-      console.warn('Error resetting system:', err);
-      showFeedback('Hubo un inconveniente al restablecer el sistema.', 'error');
-    } finally {
-      setIsProcessing(false);
-      setProcessingMessage('');
-    }
-  };
-
-  const handleExecuteFactoryReset = handleLimpiarSistema;
 
   const sectionsList: { id: SettingsSection; label: string; icon: React.ElementType; description: string }[] = [
     { 
-      id: 'negocio', 
-      label: 'Operación y Precios', 
+      id: 'general', 
+      label: 'Configuración General', 
       icon: Building2,
-      description: 'Precios base, catálogo de repartidores y rutas' 
+      description: 'Precios, catálogo de repartidores y rutas' 
     },
     { 
       id: 'datos', 
-      label: 'Gestión de Datos', 
+      label: 'Administración de Datos', 
       icon: Database,
-      description: 'Sincronización, respaldos y limpieza' 
+      description: 'Sincronización, respaldos y mantenimiento' 
     },
     { 
       id: 'movil', 
-      label: 'Móvil y Compartir', 
+      label: 'Móvil y PWA', 
       icon: Smartphone,
-      description: 'PWA, enlaces de reparto y modo inmersivo' 
+      description: 'Instalación, enlaces y pantalla completa' 
     },
     { 
       id: 'cuenta', 
       label: 'Cuenta y Tema', 
       icon: User,
-      description: 'Sesión, modo oscuro y seguridad' 
+      description: 'Sesión y modo oscuro' 
     }
   ];
 
   return (
-    <div className="space-y-6 pb-24 max-w-5xl mx-auto">
+    <div className="space-y-5 pb-24 max-w-5xl mx-auto">
       
       {/* Toast Feedback Notification */}
       <AnimatePresence>
@@ -369,7 +427,7 @@ export default function SettingsPanel({
         )}
       </AnimatePresence>
 
-      {/* HEADER & CONTEXTUAL SEGMENTED NAVIGATION */}
+      {/* HEADER & TACTILE SEGMENTED TABS */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-4 sm:p-5 shadow-xs space-y-4 transition-colors">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -381,21 +439,20 @@ export default function SettingsPanel({
                 Panel de Control y Ajustes
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Configuración administrativa, precios por defecto y mantenimiento del sistema
+                Parámetros de operación, administración de datos y accesos directos
               </p>
             </div>
           </div>
 
-          {/* Quick status pill */}
           <div className="flex items-center gap-2 self-start sm:self-auto">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-3 py-1 rounded-full border border-emerald-200/50 dark:border-emerald-900/40">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>En Línea (Cloud & Local)</span>
+              <span>Online & Local Ready</span>
             </span>
           </div>
         </div>
 
-        {/* TACTILE SEGMENTED TABS (Minimum 44px touch targets) */}
+        {/* TACTILE SEGMENTED TABS (Minimum 44px touch target) */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-gray-100 dark:border-slate-800">
           {sectionsList.map((sec) => {
             const Icon = sec.icon;
@@ -421,13 +478,13 @@ export default function SettingsPanel({
         </div>
       </div>
 
-      {/* SECTION 1: OPERACIÓN Y PRECIOS */}
-      {activeSection === 'negocio' && (
+      {/* SECTION 1: CONFIGURACIÓN GENERAL (ACCESIBLE Y TÁCTIL) */}
+      {activeSection === 'general' && (
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
-          className="space-y-6"
+          className="space-y-5"
         >
           {/* PRICING & IDENTITY CARD */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
@@ -435,11 +492,11 @@ export default function SettingsPanel({
               <div className="flex items-center gap-2">
                 <Building2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Identidad y Precios por Defecto
+                  Identidad y Precios Base
                 </h3>
               </div>
               <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">
-                Catálogo Base
+                Catálogo Principal
               </span>
             </div>
 
@@ -476,7 +533,7 @@ export default function SettingsPanel({
 
               <div>
                 <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                  Precio Frijol Default (Paquete)
+                  Precio Frijol Default (Pza)
                 </label>
                 <div className="relative">
                   <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
@@ -555,8 +612,8 @@ export default function SettingsPanel({
             </div>
           </div>
 
-          {/* RIDERS AND ROUTES TACTILE GRIDS */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* REPARTIDORES & RUTAS (ACCESIBLES Y TÁCTILES) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             
             {/* REPARTIDORES LIST */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
@@ -610,7 +667,7 @@ export default function SettingsPanel({
               </div>
             </div>
 
-            {/* RUTAS O UNIDADES LIST */}
+            {/* RUTAS LIST */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
               <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-slate-800">
                 <div className="flex items-center gap-2">
@@ -666,208 +723,168 @@ export default function SettingsPanel({
         </motion.div>
       )}
 
-      {/* SECTION 2: GESTIÓN DE DATOS Y NUBE */}
+      {/* SECTION 2: ADMINISTRACIÓN DE DATOS (REFACTORIZADO Y REDUCIDO DE SATURACIÓN) */}
       {activeSection === 'datos' && (
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
-          className="space-y-6"
+          className="space-y-5"
         >
-          {/* CLOUD & LOCAL STORAGE SYNC CARD */}
+          {/* SYNC & BACKUPS OVERVIEW */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <RefreshCw className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Sincronización en la Nube y Estado Local
+                  Sincronización en la Nube y Respaldos
                 </h3>
               </div>
               <span className="text-[10px] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-2.5 py-0.5 rounded-full font-bold">
-                Firestore Cloud & IndexedDB
+                Firestore & Local
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-              <div className="space-y-3">
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Toda tu información (repartos, ventas de mostrador, inventarios y clientes) se respalda en tiempo real en la nube y se almacena en el dispositivo para <strong>operar 100% sin internet</strong> en campo.
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
+                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                    <span>Estado de Base de Datos</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-slate-400">{lastSync}</span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Tus datos se sincronizan con Firestore y se guardan localmente para operar sin internet.
                 </p>
-                <div className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 font-semibold bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800 p-3 rounded-xl">
-                  <ShieldCheck className="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>Estado: Datos cifrados y sincronizados con Firestore</span>
-                </div>
-                <div className="text-[11px] text-slate-400 dark:text-slate-500">
-                  Última comprobación: <strong className="text-slate-700 dark:text-slate-300">{lastSync}</strong>
-                </div>
+                <button
+                  type="button"
+                  disabled={syncStatus === 'SYNCING'}
+                  onClick={simularSincronizacion}
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-4 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] active:scale-95 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'SYNCING' ? 'animate-spin' : ''}`} />
+                  <span>{syncStatus === 'SYNCING' ? 'Sincronizando...' : 'Verificar Sincronización'}</span>
+                </button>
               </div>
 
-              <div className="bg-emerald-50/40 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/40 rounded-2xl p-5 flex flex-col items-center justify-center text-center space-y-3 min-h-[160px]">
-                {syncStatus === 'IDLE' && (
-                  <>
-                    <div className="p-3 bg-white dark:bg-slate-900 rounded-full text-emerald-600 dark:text-emerald-400 shadow-xs border border-emerald-100/50 dark:border-emerald-900/40">
-                      <RefreshCw className="w-6 h-6" />
-                    </div>
-                    <div className="space-y-1">
-                      <h4 className="text-xs font-bold text-emerald-800 dark:text-emerald-300">Sincronización Inmediata</h4>
-                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 max-w-xs">Verifica y asegura que todos los datos estén guardados en la nube</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={simularSincronizacion}
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-5 rounded-xl text-xs shadow-xs cursor-pointer active:scale-95 transition-all min-h-[44px]"
-                    >
-                      Sincronizar Ahora
-                    </button>
-                  </>
-                )}
-
-                {syncStatus === 'SYNCING' && (
-                  <div className="space-y-4 w-full">
-                    <RefreshCw className="w-8 h-8 text-emerald-600 dark:text-emerald-400 animate-spin mx-auto" />
-                    <div className="space-y-1.5 max-w-xs mx-auto">
-                      <h4 className="text-xs font-bold text-emerald-800 dark:text-emerald-300">Comprobando y sincronizando con Firestore...</h4>
-                      <div className="w-full bg-emerald-100 dark:bg-emerald-900/40 h-1.5 rounded-full overflow-hidden">
-                        <motion.div 
-                          className="bg-emerald-600 dark:bg-emerald-500 h-full"
-                          initial={{ width: 0 }}
-                          animate={{ width: '100%' }}
-                          transition={{ duration: 1.8, ease: 'easeInOut' }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {syncStatus === 'SUCCESS' && (
-                  <motion.div 
-                    initial={{ scale: 0.9, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    className="space-y-2"
+              <div className="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
+                  <Download className="w-4 h-4 text-emerald-600" />
+                  <span>Respaldo Manual en Archivo (.JSON)</span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Exporta o restaura una copia local de toda la base de datos de tu tortillería.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={exportarRespaldo}
+                    className="border border-slate-200 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px] active:scale-95"
                   >
-                    <div className="p-3 bg-white dark:bg-slate-900 rounded-full text-emerald-600 dark:text-emerald-400 shadow-xs border border-emerald-100/50 dark:border-emerald-900/40 inline-block">
-                      <Check className="w-6 h-6" />
-                    </div>
-                    <h4 className="text-xs font-bold text-emerald-800 dark:text-emerald-300">Sincronización Completada</h4>
-                    <p className="text-[10px] text-emerald-600 dark:text-emerald-400">Todos los datos locales y en la nube se encuentran al día.</p>
-                  </motion.div>
-                )}
+                    <Download className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Descargar</span>
+                  </button>
+                  <label className="border border-slate-200 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-900 text-slate-700 dark:text-slate-300 font-bold py-2 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer text-center min-h-[44px] active:scale-95">
+                    <Upload className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Restaurar</span>
+                    <input type="file" accept=".json" onChange={importarRespaldo} className="hidden" />
+                  </label>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* BACKUP EXPORT & IMPORT */}
+          {/* DEDICATED DATA ADMINISTRATION HUB (AGRUPADO PARA REDUCIR SATURACIÓN VISUAL) */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
-            <div className="flex items-center gap-2 pb-2 border-b border-gray-100 dark:border-slate-800">
-              <Download className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Copia de Seguridad Manual (.JSON)
-              </h3>
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Database className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Centro de Mantenimiento y Limpieza
+                </h3>
+              </div>
+              <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">
+                Acciones Administrativas
+              </span>
             </div>
+
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Descarga o restaura tu base de datos completa (clientes, precios, rutas e historial) en un archivo local.
+              Herramientas de mantenimiento para depurar registros antiguos, reiniciar el balance de caja o preparar el sistema para una nueva temporada. Todas las acciones requieren confirmación modal explícita.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <button
-                type="button"
-                onClick={exportarRespaldo}
-                className="border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-950 text-slate-700 dark:text-slate-300 font-bold py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer min-h-[44px] active:scale-95"
-              >
-                <Download className="w-4 h-4 text-emerald-600" />
-                <span>Descargar Respaldo JSON</span>
-              </button>
-
-              <label className="border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-950 text-slate-700 dark:text-slate-300 font-bold py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer text-center min-h-[44px] active:scale-95">
-                <Upload className="w-4 h-4 text-emerald-600" />
-                <span>Restaurar desde Respaldo JSON</span>
-                <input 
-                  type="file"
-                  accept=".json"
-                  onChange={importarRespaldo}
-                  className="hidden"
-                />
-              </label>
-            </div>
-          </div>
-
-          {/* ADMIN CLEANUP ACTIONS */}
-          <div className="space-y-4">
-            {/* SAFE HISTORY CLEANUP */}
-            <div className="p-5 bg-emerald-50/60 dark:bg-emerald-950/20 rounded-2xl border border-emerald-200/60 dark:border-emerald-900/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="flex gap-3">
-                <div className="p-2.5 bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 rounded-xl shrink-0">
-                  <RefreshCw className="w-5 h-5" />
-                </div>
-                <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+              
+              {/* ACTION 1: SAFE HISTORY CLEAN */}
+              <div className="border border-emerald-200/70 dark:border-emerald-900/40 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 rounded-2xl flex flex-col justify-between gap-3">
+                <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-bold text-emerald-950 dark:text-emerald-200 uppercase tracking-wide">
-                      Limpieza Segura de Historial y Cajas
+                    <h4 className="text-xs font-bold text-emerald-950 dark:text-emerald-200">
+                      Limpieza de Historial y Cajas
                     </h4>
                     <span className="bg-emerald-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-full">
                       Recomendado
                     </span>
                   </div>
-                  <p className="text-[11px] text-emerald-800 dark:text-emerald-300/90 mt-1 leading-relaxed">
-                    Limpia hojas de reparto pasadas y cortes de caja en Firestore y localmente para iniciar una nueva jornada limpia. 
-                    <strong className="block font-bold text-emerald-900 dark:text-emerald-200 mt-0.5">
-                      ✓ Conserva intacto todo tu catálogo de clientes, precios, repartidores y rutas.
-                    </strong>
+                  <p className="text-[11px] text-emerald-800 dark:text-emerald-300/80 leading-relaxed">
+                    Reinicia las hojas de reparto pasadas y cortes de caja. <strong>Conserva 100% intactos tus clientes, precios y rutas.</strong>
                   </p>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminActionType('CLEAR_HISTORY');
+                    setShowAdminDataModal(true);
+                  }}
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs cursor-pointer shadow-xs flex items-center justify-center gap-2 min-h-[44px] active:scale-95 transition-all"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Limpiar Historial Operativo</span>
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowClearHistoryModal(true)}
-                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs shrink-0 cursor-pointer transition-all shadow-xs flex items-center justify-center gap-1.5 min-h-[44px] active:scale-95"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Limpiar Historial y Cajas</span>
-              </button>
-            </div>
-
-            {/* DANGER ZONE: FACTORY RESET (CLEAN SYSTEM) */}
-            <div className="p-5 bg-rose-50/50 dark:bg-rose-950/20 rounded-2xl border border-rose-100/50 dark:border-rose-900/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="flex gap-3">
-                <div className="p-2.5 bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 rounded-xl shrink-0">
-                  <AlertTriangle className="w-5 h-5" />
-                </div>
-                <div>
+              {/* ACTION 2: FACTORY RESET */}
+              <div className="border border-rose-200/70 dark:border-rose-900/40 bg-rose-50/40 dark:bg-rose-950/20 p-4 rounded-2xl flex flex-col justify-between gap-3">
+                <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <h4 className="text-xs font-bold text-rose-900 dark:text-rose-300 uppercase tracking-wide">
-                      Zona de Peligro: Restablecer de Fábrica (Clean System)
+                    <h4 className="text-xs font-bold text-rose-950 dark:text-rose-200">
+                      Restablecer de Fábrica (Clean System)
                     </h4>
                     <span className="bg-rose-600 text-white text-[9px] font-bold px-2 py-0.5 rounded-full">
                       Reinicio Total
                     </span>
                   </div>
-                  <p className="text-[11px] text-rose-700 dark:text-rose-400 mt-0.5 leading-relaxed">
-                    Elimina permanentemente repartos, cajas, operaciones y catálogo de clientes en Firestore y almacenamiento local para reiniciar el sistema 100% en blanco.
+                  <p className="text-[11px] text-rose-800 dark:text-rose-300/80 leading-relaxed">
+                    Borra todo el catálogo de clientes, repartos, cajas y configuraciones para reiniciar el sistema 100% desde cero.
                   </p>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminActionType('FACTORY_RESET');
+                    setShowAdminDataModal(true);
+                  }}
+                  className="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs cursor-pointer shadow-xs flex items-center justify-center gap-2 min-h-[44px] active:scale-95 transition-all"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Restablecer de Fábrica</span>
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setShowResetAllModal(true)}
-                className="w-full sm:w-auto bg-rose-600 hover:bg-rose-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs shrink-0 cursor-pointer transition-colors shadow-xs flex items-center justify-center gap-1.5 min-h-[44px] active:scale-95"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Restablecer de Fábrica</span>
-              </button>
             </div>
           </div>
         </motion.div>
       )}
 
-      {/* SECTION 3: MÓVIL Y COMPARTIR */}
+      {/* SECTION 3: MÓVIL Y PWA */}
       {activeSection === 'movil' && (
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
-          className="space-y-6"
+          className="space-y-5"
         >
           {/* SHARE WITH RIDERS CARD */}
           <div className="bg-emerald-500/10 border border-emerald-500/20 p-5 sm:p-6 rounded-2xl space-y-4">
@@ -878,10 +895,10 @@ export default function SettingsPanel({
                 </div>
                 <div className="space-y-0.5">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                    URL Oficial para Compartir con Repartidores
+                    URL Oficial para Repartidores
                   </h4>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Comparte este enlace con tu equipo para que registren sus visitas desde su celular en campo.
+                    Comparte este enlace para que tu equipo registre entregas desde su teléfono en campo.
                   </p>
                 </div>
               </div>
@@ -971,13 +988,13 @@ export default function SettingsPanel({
                   className="bg-slate-800 hover:bg-slate-700 text-white font-bold py-2.5 px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 min-h-[44px]"
                 >
                   <Smartphone className="w-4 h-4" />
-                  <span>Guía de Instalación Móvil</span>
+                  <span>Instalar PWA en Móvil</span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* FULLSCREEN & PWA PREFERENCES */}
+          {/* FULLSCREEN & PWA INSTALLATION PREVIEWS */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* MODO INMERSIVO CARD */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 shadow-xs flex flex-col justify-between gap-4 transition-colors">
@@ -1041,8 +1058,94 @@ export default function SettingsPanel({
                 className="w-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 min-h-[44px]"
               >
                 <Smartphone className="w-4 h-4 shrink-0" />
-                <span>Ver Instrucciones Paso a Paso</span>
+                <span>Ver Instrucciones de Instalación</span>
               </button>
+            </div>
+          </div>
+
+          {/* NATIVE BIOMETRIC UNLOCK CARD FOR ANDROID / IOS */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100 dark:border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className={`p-3 rounded-xl flex items-center justify-center shrink-0 ${
+                  biometricEnabled 
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' 
+                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}>
+                  <Fingerprint className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                      Desbloqueo Biométrico (Huella / FaceID)
+                    </h3>
+                    <span className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                      biometricEnabled
+                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                    }`}>
+                      {biometricEnabled ? 'Habilitado' : 'Desactivado'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Permite iniciar sesión y desbloquear la app al instante en Android usando tu sensor de huella o reconocimiento facial.
+                  </p>
+                </div>
+              </div>
+
+              {/* TOGGLE SWITCH */}
+              <div className="flex items-center gap-3 self-start sm:self-auto">
+                <button
+                  type="button"
+                  id="biometric-toggle-switch"
+                  role="switch"
+                  aria-checked={biometricEnabled}
+                  disabled={isTestingBiometric}
+                  onClick={handleToggleBiometric}
+                  className={`relative inline-flex h-8 w-15 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 ${
+                    biometricEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+                  } ${isTestingBiometric ? 'opacity-60 cursor-not-allowed' : ''}`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none inline-block h-7 w-7 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out flex items-center justify-center text-[10px] ${
+                      biometricEnabled ? 'translate-x-7 text-emerald-600 font-bold' : 'translate-x-0 text-slate-400'
+                    }`}
+                  >
+                    <Fingerprint className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* STATUS & TEST ROW */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="bg-slate-50 dark:bg-slate-950 border border-slate-100 dark:border-slate-800/80 rounded-xl p-3.5 flex items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400">
+                    Tipo de Sensor Detectado
+                  </span>
+                  <p className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <ScanFace className="w-4 h-4 text-emerald-500" />
+                    <span>{biometricInfo?.biometryName || 'Huella Digital / Biometría Android'}</span>
+                  </p>
+                </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/50 dark:border-emerald-800/50">
+                  Capacitor Ready
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isTestingBiometric}
+                  onClick={handleTestBiometric}
+                  className="w-full bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold px-4 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95 min-h-[44px]"
+                >
+                  <Fingerprint className="w-4 h-4 text-emerald-500" />
+                  <span>{isTestingBiometric ? 'Comprobando Sensor...' : 'Probar Huella / FaceID Ahora'}</span>
+                </button>
+              </div>
             </div>
           </div>
         </motion.div>
@@ -1054,7 +1157,7 @@ export default function SettingsPanel({
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
-          className="space-y-6"
+          className="space-y-5"
         >
           {/* USER PROFILE CARD */}
           {user && (
@@ -1090,6 +1193,53 @@ export default function SettingsPanel({
             </div>
           )}
 
+          {/* BIOMETRICS QUICK ACCESS IN ACCOUNT */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-colors">
+            <div className="flex gap-3 items-center">
+              <div className={`p-3 rounded-xl flex items-center justify-center shrink-0 ${biometricEnabled ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>
+                <Fingerprint className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Acceso Biométrico Rápido (FaceID / Huella)
+                  </h3>
+                  <span className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                    biometricEnabled ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                  }`}>
+                    {biometricEnabled ? 'Activado' : 'Inactivo'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Desbloquea tu usuario tocando el lector de huellas de tu dispositivo Android sin teclear el PIN.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+              <button
+                type="button"
+                id="cuenta-biometric-toggle-switch"
+                role="switch"
+                aria-checked={biometricEnabled}
+                disabled={isTestingBiometric}
+                onClick={handleToggleBiometric}
+                className={`relative inline-flex h-8 w-15 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 ${
+                  biometricEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+                } ${isTestingBiometric ? 'opacity-60 cursor-not-allowed' : ''}`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none inline-block h-7 w-7 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out flex items-center justify-center text-[10px] ${
+                    biometricEnabled ? 'translate-x-7 text-emerald-600 font-bold' : 'translate-x-0 text-slate-400'
+                  }`}
+                >
+                  <Fingerprint className="w-3.5 h-3.5" />
+                </span>
+              </button>
+            </div>
+          </div>
+
           {/* THEME (DARK MODE) PREFERENCE */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-colors">
             <div className="flex gap-3 items-center">
@@ -1101,7 +1251,7 @@ export default function SettingsPanel({
                   Modo Oscuro (Alto Contraste)
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Ideal para jornadas nocturnas o visibilidad bajo la luz solar directa.
+                  Optimizado para jornadas nocturnas o visibilidad bajo la luz solar directa.
                 </p>
               </div>
             </div>
@@ -1131,47 +1281,86 @@ export default function SettingsPanel({
         </motion.div>
       )}
 
-      {/* CONFIRMATION MODAL: CLEAN HISTORY */}
+      {/* UNIFIED CONFIRMATION MODAL FOR DATA ADMINISTRATION (LIMPIEZA / FACTORY RESET) */}
       <AnimatePresence>
-        {showClearHistoryModal && (
+        {showAdminDataModal && adminActionType && (
           <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="absolute inset-0" onClick={() => !isProcessing && setShowClearHistoryModal(false)} />
+            <div className="absolute inset-0" onClick={() => !isProcessing && setShowAdminDataModal(false)} />
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="relative z-10 bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-6 max-w-md w-full space-y-4 shadow-xl"
+              className={`relative z-10 bg-white dark:bg-slate-900 rounded-2xl border p-6 max-w-md w-full space-y-4 shadow-xl ${
+                adminActionType === 'CLEAR_HISTORY' 
+                  ? 'border-emerald-200 dark:border-emerald-900/50' 
+                  : 'border-rose-200 dark:border-rose-900/50'
+              }`}
             >
               <div className="flex items-start gap-3">
-                <div className="p-3 bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 rounded-2xl shrink-0">
-                  <RefreshCw className={`w-6 h-6 ${isProcessing ? 'animate-spin' : ''}`} />
+                <div className={`p-3 rounded-2xl shrink-0 ${
+                  adminActionType === 'CLEAR_HISTORY' 
+                    ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300' 
+                    : 'bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400'
+                }`}>
+                  {adminActionType === 'CLEAR_HISTORY' ? (
+                    <RefreshCw className={`w-6 h-6 ${isProcessing ? 'animate-spin' : ''}`} />
+                  ) : (
+                    <AlertTriangle className="w-6 h-6" />
+                  )}
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-base">
-                    ¿Limpiar Historial de Repartos y Cajas?
+                  <h3 className={`font-bold text-base ${
+                    adminActionType === 'CLEAR_HISTORY' ? 'text-slate-900 dark:text-white' : 'text-rose-900 dark:text-rose-300'
+                  }`}>
+                    {adminActionType === 'CLEAR_HISTORY' 
+                      ? '¿Limpiar Historial de Repartos y Cajas?' 
+                      : '¿Restablecer de Fábrica (Clean System)?'}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Esta acción reiniciará los reportes operativos a un estado limpio sin registros anteriores:
+                    {adminActionType === 'CLEAR_HISTORY'
+                      ? 'Esta acción reiniciará los reportes operativos a un estado limpio sin registros anteriores:'
+                      : 'Esta acción preparará la aplicación para un inicio de negocio totalmente limpio:'}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl space-y-2 text-xs">
-                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-semibold">
-                  <Check className="w-3.5 h-3.5 shrink-0" /> Clientes y tiendas: Se mantienen 100% intactos
+              {adminActionType === 'CLEAR_HISTORY' ? (
+                <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl space-y-2 text-xs">
+                  <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-semibold">
+                    <Check className="w-3.5 h-3.5 shrink-0" /> Clientes y tiendas: Se mantienen 100% intactos
+                  </div>
+                  <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-semibold">
+                    <Check className="w-3.5 h-3.5 shrink-0" /> Precios y rutas: Se mantienen 100% intactos
+                  </div>
+                  <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                    <Trash2 className="w-3.5 h-3.5 text-amber-500 shrink-0" /> Repartos históricos y cortes de caja: Se reinician a cero en Firestore y Local
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-semibold">
-                  <Check className="w-3.5 h-3.5 shrink-0" /> Precios y rutas: Se mantienen 100% intactos
+              ) : (
+                <div className="bg-rose-50/50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/40 p-3.5 rounded-xl space-y-2 text-xs">
+                  <div className="flex items-center gap-2 text-rose-900 dark:text-rose-200">
+                    <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" /> Repartos y hojas de ruta activas (Firestore y Local)
+                  </div>
+                  <div className="flex items-center gap-2 text-rose-900 dark:text-rose-200">
+                    <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" /> Ventas de mostrador y registros de cajas
+                  </div>
+                  <div className="flex items-center gap-2 text-rose-900 dark:text-rose-200">
+                    <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" /> Catálogo de clientes y tiendas registradas
+                  </div>
+                  <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-semibold pt-1 border-t border-rose-200/50 dark:border-rose-900/50">
+                    <Check className="w-3.5 h-3.5 shrink-0" /> Configuración reiniciada a valores limpios por defecto
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-                  <Trash2 className="w-3.5 h-3.5 text-amber-500 shrink-0" /> Repartos históricos y cortes de caja: Se reinician a cero en Firestore y Local
-                </div>
-              </div>
+              )}
 
               {isProcessing && (
-                <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl flex items-center gap-2.5 text-xs text-emerald-800 dark:text-emerald-300">
+                <div className={`p-3 rounded-xl flex items-center gap-2.5 text-xs ${
+                  adminActionType === 'CLEAR_HISTORY'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-300'
+                }`}>
                   <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-emerald-600" />
-                  <span>{processingMessage || 'Procesando limpieza...'}</span>
+                  <span>{processingMessage || 'Procesando acción...'}</span>
                 </div>
               )}
 
@@ -1179,7 +1368,7 @@ export default function SettingsPanel({
                 <button
                   type="button"
                   disabled={isProcessing}
-                  onClick={() => setShowClearHistoryModal(false)}
+                  onClick={() => setShowAdminDataModal(false)}
                   className="px-4 py-2.5 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50 min-h-[44px]"
                 >
                   Cancelar
@@ -1187,101 +1376,27 @@ export default function SettingsPanel({
                 <button
                   type="button"
                   disabled={isProcessing}
-                  onClick={handleExecuteClearHistory}
-                  className="px-5 py-2.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50 min-h-[44px] active:scale-95"
+                  onClick={handleExecuteAdminAction}
+                  className={`px-5 py-2.5 text-xs font-bold rounded-xl text-white shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50 min-h-[44px] active:scale-95 ${
+                    adminActionType === 'CLEAR_HISTORY'
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-rose-600 hover:bg-rose-700'
+                  }`}
                 >
                   {isProcessing ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Limpiando...</span>
+                      <span>Procesando...</span>
                     </>
-                  ) : (
+                  ) : adminActionType === 'CLEAR_HISTORY' ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>Confirmar Limpieza Segura</span>
                     </>
-                  )}
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* CONFIRMATION MODAL: FACTORY RESET (CLEAN SYSTEM) */}
-      <AnimatePresence>
-        {showResetAllModal && (
-          <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="absolute inset-0" onClick={() => !isProcessing && setShowResetAllModal(false)} />
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="relative z-10 bg-white dark:bg-slate-900 rounded-2xl border border-rose-200 dark:border-rose-900/50 p-6 max-w-md w-full space-y-4 shadow-xl"
-            >
-              <div className="flex items-start gap-3">
-                <div className="p-3 bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400 rounded-2xl shrink-0">
-                  <AlertTriangle className="w-6 h-6" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-rose-900 dark:text-rose-300 text-base">
-                    ¿Restablecer de Fábrica (Clean System)?
-                  </h3>
-                  <p className="text-xs text-rose-700 dark:text-rose-400 mt-1">
-                    Esta acción preparará la aplicación para un inicio de negocio totalmente limpio y nuevo:
-                  </p>
-                </div>
-              </div>
-
-              <div className="bg-rose-50/50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/40 p-3.5 rounded-xl space-y-2 text-xs">
-                <div className="flex items-center gap-2 text-rose-900 dark:text-rose-200">
-                  <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" /> Repartos y hojas de ruta activas (Firestore y Local)
-                </div>
-                <div className="flex items-center gap-2 text-rose-900 dark:text-rose-200">
-                  <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" /> Ventas de mostrador y registros de cajas
-                </div>
-                <div className="flex items-center gap-2 text-rose-900 dark:text-rose-200">
-                  <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" /> Historial de cierres y registros de producción
-                </div>
-                <div className="flex items-center gap-2 text-rose-900 dark:text-rose-200">
-                  <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" /> Catálogo de clientes y tiendas registradas
-                </div>
-                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-semibold pt-1 border-t border-rose-200/50 dark:border-rose-900/50">
-                  <Check className="w-3.5 h-3.5 shrink-0" /> Configuración reiniciada a valores limpios por defecto
-                </div>
-              </div>
-
-              {isProcessing && (
-                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl flex items-center gap-2.5 text-xs text-rose-800 dark:text-rose-300">
-                  <RefreshCw className="w-4 h-4 animate-spin shrink-0 text-rose-600" />
-                  <span>{processingMessage || 'Restableciendo base de datos...'}</span>
-                </div>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={isProcessing}
-                  onClick={() => setShowResetAllModal(false)}
-                  className="px-4 py-2.5 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:opacity-50 min-h-[44px]"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  disabled={isProcessing}
-                  onClick={handleExecuteFactoryReset}
-                  className="px-5 py-2.5 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-50 min-h-[44px] active:scale-95"
-                >
-                  {isProcessing ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Restableciendo...</span>
-                    </>
                   ) : (
                     <>
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Sí, Restablecer Todo de Fábrica</span>
+                      <span>Sí, Restablecer Todo</span>
                     </>
                   )}
                 </button>

@@ -15,6 +15,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { UserAccount } from '../types';
+import { performBiometricAuth, isBiometricUnlockEnabled } from '../utils/biometrics';
 
 interface LockScreenProps {
   user: UserAccount;
@@ -27,6 +28,16 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
   const [error, setError] = useState<string | null>(null);
   const [isBiometricSuccess, setIsBiometricSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  // Auto-prompt biometrics if enabled on component mount
+  useEffect(() => {
+    if (isBiometricUnlockEnabled()) {
+      const timer = setTimeout(() => {
+        handleBiometricUnlock();
+      }, 350);
+      return () => clearTimeout(timer);
+    }
+  }, []);
 
   // Auto-verify PIN when it reaches 4 digits
   useEffect(() => {
@@ -64,16 +75,30 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
     setPin('');
   };
 
-  // Simulate ultra-fast biometric fingerprint authentication
-  const handleBiometricUnlock = () => {
+  // Perform native Android biometric fingerprint / FaceID authentication
+  const handleBiometricUnlock = async () => {
     if (loading) return;
     setLoading(true);
-    setIsBiometricSuccess(true);
     setError(null);
-    
-    setTimeout(() => {
-      onUnlock();
-    }, 600);
+
+    try {
+      const authResult = await performBiometricAuth('Verifica tu huella o rostro para desbloquear');
+      if (authResult.success) {
+        setIsBiometricSuccess(true);
+        setTimeout(() => {
+          onUnlock();
+        }, 300);
+      } else {
+        if (authResult.error && !authResult.error.includes('Cancelado')) {
+          setError(authResult.error);
+        }
+        setLoading(false);
+      }
+    } catch (err: any) {
+      console.warn('Biometric unlock exception:', err);
+      setError('No se pudo verificar biometría.');
+      setLoading(false);
+    }
   };
 
   const roleLabels: Record<string, { label: string; color: string; bg: string }> = {
