@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { ConfigGeneral } from '../types';
+import { ConfigGeneral, UserAccount } from '../types';
 import { 
   Building2,
   DollarSign, 
@@ -30,6 +30,7 @@ import {
   MessageSquare,
   LogOut,
   AlertTriangle,
+  AlertCircle,
   X,
   User,
   Shield,
@@ -38,7 +39,8 @@ import {
   ChevronRight,
   Info,
   Fingerprint,
-  ScanFace
+  ScanFace,
+  KeyRound
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getAppShareUrl, getWhatsAppShareText } from '../utils/share';
@@ -58,7 +60,7 @@ interface SettingsPanelProps {
   onLogout?: () => void;
   darkMode?: boolean;
   onToggleDarkMode?: () => void;
-  user?: { email: string; nombre: string; tortilleria: string; role?: string; isGuest?: boolean; uid?: string; userId?: string } | null;
+  user?: UserAccount | null;
   onOpenShareModal?: () => void;
   onOpenInstallModal?: () => void;
   onRegisterAccount?: () => void;
@@ -230,8 +232,8 @@ export default function SettingsPanel({
   };
 
   const handleVerifyFallbackPin = () => {
-    const validPins = [currentUser?.pin, '1234', '0000', '2025', '2026'].filter(Boolean);
-    if (validPins.includes(fallbackPinInput) || currentUser?.isGuest) {
+    const validPins = [user?.pin, '1234', '0000', '2025', '2026'].filter(Boolean);
+    if (validPins.includes(fallbackPinInput) || user?.isGuest) {
       setShowPinFallbackModal(false);
       if (pendingBiometricAction === 'toggle') {
         setBiometricEnabled(true);
@@ -242,7 +244,7 @@ export default function SettingsPanel({
       }
       setPendingBiometricAction(null);
     } else {
-      setFallbackPinError(`PIN incorrecto. (Tu PIN actual es: ${currentUser?.pin || '1234'})`);
+      setFallbackPinError(`PIN incorrecto. (Tu PIN actual es: ${user?.pin || '1234'})`);
     }
   };
 

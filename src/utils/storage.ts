@@ -37,11 +37,12 @@ export function getLocalDateString(date: Date = new Date()): string {
 export function initializeStorage() {
   const PURGE_KEY = 'reparto_database_v5_clean_ready';
   if (!localStorage.getItem(PURGE_KEY)) {
-    // Preserve logged-in user profile if exists, but clear test transactions & pending deliveries
+    // Preserve logged-in user profile, theme, and registered accounts
     const user = localStorage.getItem('t_control_logged_user');
+    const accounts = localStorage.getItem('t_control_accounts');
     const darkMode = localStorage.getItem('reparto_dark_mode');
     
-    // Clear all test data keys
+    // Clear all test transaction data keys
     localStorage.removeItem('tortilla_reparto_actual_id');
     localStorage.removeItem('tortilla_reparto_historial');
     localStorage.removeItem('t_control_pos_sales');
@@ -50,9 +51,10 @@ export function initializeStorage() {
     localStorage.removeItem('t_control_audit_logs');
     localStorage.removeItem('t_control_timeline_events');
     
-    // Clear all and restore user profile + theme
+    // Clear other keys and restore user profile, theme, and accounts
     localStorage.clear();
     if (user) localStorage.setItem('t_control_logged_user', user);
+    if (accounts) localStorage.setItem('t_control_accounts', accounts);
     if (darkMode) localStorage.setItem('reparto_dark_mode', darkMode);
     localStorage.setItem(PURGE_KEY, 'true');
   }

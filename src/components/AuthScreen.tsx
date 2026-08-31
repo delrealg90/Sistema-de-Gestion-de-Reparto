@@ -198,10 +198,32 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         localStorage.setItem('t_control_accounts', JSON.stringify(updated));
         localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
         
+        // Update local tortilleria config if present
+        try {
+          const currentConfig = getConfig();
+          if (currentConfig && userProfile.tortilleria) {
+            currentConfig.nombreTortilleria = userProfile.tortilleria;
+            localStorage.setItem('tortilla_reparto_config', JSON.stringify(currentConfig));
+          }
+        } catch (e) {
+          console.warn(e);
+        }
+
         onSuccess(userProfile);
       } catch (err: any) {
-        console.error(err);
-        setError('Credenciales inválidas o error de conexión. Comprueba tu correo y contraseña.');
+        console.error('Login error:', err);
+        const code = err?.code;
+        if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
+          setError('Correo o contraseña incorrectos. Si no tienes cuenta, usa "¿No tienes una cuenta? Registra tu tortillería aquí" abajo.');
+        } else if (code === 'auth/invalid-email') {
+          setError('El formato del correo electrónico es inválido.');
+        } else if (code === 'auth/too-many-requests') {
+          setError('Demasiados intentos fallidos. Por favor espera unos minutos o usa acceso directo con Google.');
+        } else if (code === 'auth/network-request-failed') {
+          setError('Error de conexión a internet. Verifica tu red e intenta de nuevo.');
+        } else {
+          setError(err?.message || 'Error al iniciar sesión. Comprueba tus datos o usa acceso con Google.');
+        }
       } finally {
         setLoading(false);
       }
