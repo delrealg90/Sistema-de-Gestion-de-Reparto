@@ -11,6 +11,7 @@ import {
   signOut, 
   GoogleAuthProvider, 
   signInWithPopup,
+  getRedirectResult,
   onAuthStateChanged,
   User as FirebaseUser
 } from 'firebase/auth';
@@ -435,6 +436,59 @@ export async function getUserProfile(uid: string): Promise<UserAccount | null> {
     return null;
   } catch (err) {
     console.warn("Could not fetch user profile for " + uid, err);
+    return null;
+  }
+}
+
+/**
+ * Check if the user just completed a Google OAuth redirect flow
+ */
+export async function checkAuthRedirectResult(): Promise<UserAccount | null> {
+  try {
+    const activeAuth = getFirebaseAuth();
+    const result = await getRedirectResult(activeAuth);
+    if (result && result.user) {
+      const user = result.user;
+      const userDocRef = doc(db, 'usuarios', user.uid);
+      let existingProfile: any = null;
+      try {
+        const docSnap = await getDoc(userDocRef);
+        if (docSnap.exists()) {
+          existingProfile = docSnap.data();
+        }
+      } catch (e) {
+        console.warn("Could not read user profile from Firestore:", e);
+      }
+
+      const pin = existingProfile?.pin || Math.floor(1000 + Math.random() * 9000).toString();
+      const resolvedName = user.displayName || existingProfile?.nombre || user.email?.split('@')[0] || 'Usuario de Google';
+      const resolvedPhoto = user.photoURL || existingProfile?.photoURL || '';
+
+      const fullProfile: UserAccount = {
+        uid: user.uid,
+        userId: user.uid,
+        email: user.email || existingProfile?.email || '',
+        nombre: resolvedName,
+        role: existingProfile?.role || 'administrador',
+        tortilleria: existingProfile?.tortilleria || 'Mi Tortillería de Reparto',
+        pin,
+        photoURL: resolvedPhoto,
+        authProvider: 'google.com',
+        lastLoginAt: new Date().toISOString(),
+        createdAt: existingProfile?.createdAt || new Date().toISOString(),
+      };
+
+      try {
+        await setDoc(userDocRef, fullProfile, { merge: true });
+      } catch (err) {
+        console.warn("Could not persist user to Firestore:", err);
+      }
+
+      return fullProfile;
+    }
+    return null;
+  } catch (error) {
+    console.warn("checkAuthRedirectResult result error:", error);
     return null;
   }
 }

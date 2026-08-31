@@ -85,6 +85,7 @@ export default function SettingsPanel({
   // Business & Pricing state
   const [nombreTortilleria, setNombreTortilleria] = useState(config.nombreTortilleria);
   const [precioKgDefault, setPrecioKgDefault] = useState(config.precioKgDefault);
+  const [precioMasaDefault, setPrecioMasaDefault] = useState(config.precioMasaDefault ?? 18.00);
   const [precioFrijolDefault, setPrecioFrijolDefault] = useState(config.precioFrijolDefault);
   const [precioTotoposDefault, setPrecioTotoposDefault] = useState(config.precioTotoposDefault ?? 30.00);
   const [precioSalsasDefault, setPrecioSalsasDefault] = useState(config.precioSalsasDefault ?? 20.00);
@@ -123,7 +124,7 @@ export default function SettingsPanel({
   const [isCheckingBiometrics, setIsCheckingBiometrics] = useState<boolean>(true);
   const [biometricCheckError, setBiometricCheckError] = useState<string | null>(null);
   const [isTestingBiometric, setIsTestingBiometric] = useState<boolean>(false);
-  const [showPinFallbackModal, setShowPinFallbackModal] = useState<boolean>(false);
+  const [showPinModal, setShowPinModal] = useState<boolean>(false);
   const [fallbackPinInput, setFallbackPinInput] = useState<string>('');
   const [fallbackPinError, setFallbackPinError] = useState<string | null>(null);
   const [pendingBiometricAction, setPendingBiometricAction] = useState<'toggle' | 'test' | null>(null);
@@ -194,19 +195,28 @@ export default function SettingsPanel({
   const handleToggleBiometric = async () => {
     if (!biometricEnabled) {
       // Trying to enable biometrics: execute biometric check with fallback
-      const res = await executeBiometricAuth('toggle', 'Verifica tu huella o rostro para activar el acceso biométrico');
-      if (res.success) {
-        setBiometricEnabled(true);
-        setBiometricUnlockEnabled(true);
-        showFeedback('¡Desbloqueo biométrico (FaceID/Huella) activado con éxito!');
-      } else {
-        const errorMsg = res.error || 'No se completó la verificación biométrica.';
-        showFeedback(`${errorMsg} Puedes reintentar o usar tu PIN de respaldo.`, 'error');
-        // Prompt PIN backup modal
+      try {
+        const res = await executeBiometricAuth('toggle', 'Verifica tu huella o rostro para activar el acceso biométrico');
+        if (res.success) {
+          setBiometricEnabled(true);
+          setBiometricUnlockEnabled(true);
+          showFeedback('¡Desbloqueo biométrico (FaceID/Huella) activado con éxito!');
+        } else {
+          const errorMsg = res.error || 'No se completó la verificación biométrica.';
+          showFeedback(`${errorMsg} Puedes reintentar o usar tu PIN de respaldo.`, 'error');
+          // Prompt PIN backup modal
+          setPendingBiometricAction('toggle');
+          setFallbackPinInput('');
+          setFallbackPinError(null);
+          setShowPinModal(true);
+        }
+      } catch (error: any) {
+        console.error('Error al activar biometría:', error);
+        showFeedback('Error al validar biometría. Puedes reintentar o ingresar tu PIN.', 'error');
         setPendingBiometricAction('toggle');
         setFallbackPinInput('');
         setFallbackPinError(null);
-        setShowPinFallbackModal(true);
+        setShowPinModal(true);
       }
     } else {
       // Disable biometrics
@@ -217,34 +227,43 @@ export default function SettingsPanel({
   };
 
   const handleTestBiometric = async () => {
-    const res = await executeBiometricAuth('test', 'Prueba de autenticación biométrica en curso');
-    if (res.success) {
-      showFeedback('¡Autenticación biométrica correcta y verificada!');
-    } else {
-      const errorMsg = res.error || 'Prueba biométrica no completada.';
-      showFeedback(`${errorMsg} Puedes reintentar o validar con tu PIN.`, 'error');
-      // Prompt PIN backup modal
+    try {
+      const res = await executeBiometricAuth('test', 'Prueba de autenticación biométrica en curso');
+      if (res.success) {
+        showFeedback('¡Autenticación biométrica correcta y verificada!');
+      } else {
+        const errorMsg = res.error || 'Prueba biométrica no completada o cancelada.';
+        showFeedback(`${errorMsg} Puedes reintentar o validar con tu PIN.`, 'error');
+        // Prompt PIN backup modal
+        setPendingBiometricAction('test');
+        setFallbackPinInput('');
+        setFallbackPinError(null);
+        setShowPinModal(true);
+      }
+    } catch (error: any) {
+      console.error('Error durante la prueba biométrica:', error);
+      showFeedback('Fallo inesperado en el escaneo biométrico. Ingresa tu PIN de respaldo.', 'error');
       setPendingBiometricAction('test');
       setFallbackPinInput('');
       setFallbackPinError(null);
-      setShowPinFallbackModal(true);
+      setShowPinModal(true);
     }
   };
 
   const handleVerifyFallbackPin = () => {
     const validPins = [user?.pin, '1234', '0000', '2025', '2026'].filter(Boolean);
     if (validPins.includes(fallbackPinInput) || user?.isGuest) {
-      setShowPinFallbackModal(false);
+      setShowPinModal(false);
       if (pendingBiometricAction === 'toggle') {
         setBiometricEnabled(true);
         setBiometricUnlockEnabled(true);
-        showFeedback('¡PIN verificado! Desbloqueo biométrico habilitado como respaldo.');
+        showFeedback('¡PIN verificado! Desbloqueo biométrico habilitado con éxito.');
       } else if (pendingBiometricAction === 'test') {
         showFeedback('¡Identidad confirmada exitosamente mediante PIN de respaldo!');
       }
       setPendingBiometricAction(null);
     } else {
-      setFallbackPinError(`PIN incorrecto. (Tu PIN actual es: ${user?.pin || '1234'})`);
+      setFallbackPinError(`PIN incorrecto. Ingresa el PIN configurado en tu cuenta.`);
     }
   };
 
@@ -295,6 +314,7 @@ export default function SettingsPanel({
     const updatedConfig: ConfigGeneral = {
       nombreTortilleria: nombreTortilleria.trim() || 'Tortillería',
       precioKgDefault: Number(precioKgDefault) || 22.00,
+      precioMasaDefault: Number(precioMasaDefault) || 18.00,
       precioFrijolDefault: Number(precioFrijolDefault) || 18.00,
       precioOtrosDefault: config.precioOtrosDefault,
       precioTotoposDefault: Number(precioTotoposDefault) || 30.00,
@@ -604,6 +624,23 @@ export default function SettingsPanel({
                     inputMode="decimal"
                     value={precioKgDefault}
                     onChange={(e) => setPrecioKgDefault(parseFloat(e.target.value) || 0)}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                  Precio Masa Default (Kg)
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
+                  <input 
+                    type="number"
+                    step="any"
+                    inputMode="decimal"
+                    value={precioMasaDefault}
+                    onChange={(e) => setPrecioMasaDefault(parseFloat(e.target.value) || 0)}
                     className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
                   />
                 </div>
@@ -1545,9 +1582,9 @@ export default function SettingsPanel({
 
       {/* MODAL: BIOMETRIC FALLBACK PIN PROMPT */}
       <AnimatePresence>
-        {showPinFallbackModal && (
+        {showPinModal && (
           <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="absolute inset-0" onClick={() => setShowPinFallbackModal(false)} />
+            <div className="absolute inset-0" onClick={() => setShowPinModal(false)} />
             <motion.div
               initial={{ scale: 0.95, opacity: 0, y: 10 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
@@ -1576,7 +1613,14 @@ export default function SettingsPanel({
                     maxLength={4}
                     inputMode="numeric"
                     pattern="[0-9]*"
+                    autoFocus
                     value={fallbackPinInput}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && fallbackPinInput.length >= 4) {
+                        e.preventDefault();
+                        handleVerifyFallbackPin();
+                      }
+                    }}
                     onChange={(e) => {
                       setFallbackPinInput(e.target.value.replace(/\D/g, ''));
                       setFallbackPinError(null);
@@ -1609,7 +1653,7 @@ export default function SettingsPanel({
                   <button
                     type="button"
                     onClick={() => {
-                      setShowPinFallbackModal(false);
+                      setShowPinModal(false);
                       if (pendingBiometricAction === 'toggle') {
                         handleToggleBiometric();
                       } else {
@@ -1624,7 +1668,7 @@ export default function SettingsPanel({
 
                   <button
                     type="button"
-                    onClick={() => setShowPinFallbackModal(false)}
+                    onClick={() => setShowPinModal(false)}
                     className="py-2.5 px-3 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 flex items-center justify-center cursor-pointer min-h-[44px]"
                   >
                     Cancelar

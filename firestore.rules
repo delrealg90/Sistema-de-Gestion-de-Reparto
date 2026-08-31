@@ -36,12 +36,16 @@ service cloud.firestore {
         && data.precioKgDefault >= 0
         && data.precioFrijolDefault is number 
         && data.precioFrijolDefault >= 0
+        && (!('precioMasaDefault' in data) || (data.precioMasaDefault is number && data.precioMasaDefault >= 0))
+        && (!('precioTotoposDefault' in data) || (data.precioTotoposDefault is number && data.precioTotoposDefault >= 0))
+        && (!('precioSalsasDefault' in data) || (data.precioSalsasDefault is number && data.precioSalsasDefault >= 0))
         && data.precioOtrosDefault is number 
         && data.precioOtrosDefault >= 0
         && data.repartidores is list 
         && data.repartidores.size() <= 100
         && data.rutas is list 
         && data.rutas.size() <= 100
+        && (!('pantallaInicialDefault' in data) || (data.pantallaInicialDefault is string && data.pantallaInicialDefault.size() <= 50))
         && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128));
     }
 
@@ -53,6 +57,7 @@ service cloud.firestore {
         && data.precioBase >= 0
         && data.activo is bool
         && (!('ubicacion' in data) || (data.ubicacion is string && data.ubicacion.size() <= 200))
+        && (!('precioMasa' in data) || (data.precioMasa is number && data.precioMasa >= 0))
         && (!('precioFrijol' in data) || (data.precioFrijol is number && data.precioFrijol >= 0))
         && (!('notas' in data) || (data.notas is string && data.notas.size() <= 500))
         && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128));

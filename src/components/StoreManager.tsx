@@ -51,6 +51,7 @@ export default function StoreManager({
   const [nombre, setNombre] = useState('');
   const [ubicacion, setUbicacion] = useState('');
   const [precioBase, setPrecioBase] = useState(config.precioKgDefault);
+  const [precioMasa, setPrecioMasa] = useState(config.precioMasaDefault || 18.00);
   const [precioFrijol, setPrecioFrijol] = useState(config.precioFrijolDefault || 18.00);
   const [notas, setNotas] = useState('');
 
@@ -68,6 +69,7 @@ export default function StoreManager({
       nombre: cleanNombre,
       ubicacion: ubicacion.trim(),
       precioBase: Number(precioBase) || config.precioKgDefault,
+      precioMasa: Number(precioMasa) || config.precioMasaDefault || 18.00,
       precioFrijol: Number(precioFrijol) || config.precioFrijolDefault || 18.00,
       notas: notas.trim()
     });
@@ -78,6 +80,7 @@ export default function StoreManager({
     setNombre('');
     setUbicacion('');
     setPrecioBase(config.precioKgDefault);
+    setPrecioMasa(config.precioMasaDefault || 18.00);
     setPrecioFrijol(config.precioFrijolDefault || 18.00);
     setNotas('');
     setMostrarFormulario(false);
@@ -87,6 +90,7 @@ export default function StoreManager({
     setConfirmandoEliminar(false);
     setTiendaEditando({
       ...tienda,
+      precioMasa: tienda.precioMasa !== undefined ? tienda.precioMasa : (config.precioMasaDefault || 18.00),
       precioFrijol: tienda.precioFrijol !== undefined ? tienda.precioFrijol : (config.precioFrijolDefault || 18.00)
     });
   };
@@ -174,6 +178,7 @@ export default function StoreManager({
         <button
           onClick={() => {
             setPrecioBase(config.precioKgDefault);
+            setPrecioMasa(config.precioMasaDefault || 18.00);
             setPrecioFrijol(config.precioFrijolDefault || 18.00);
             setMostrarFormulario(true);
           }}
@@ -198,7 +203,7 @@ export default function StoreManager({
         />
         {busqueda && (
           <button 
-            type="button"
+            type="button" 
             onClick={() => setBusqueda('')} 
             className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs font-bold px-2 py-1 bg-slate-100 dark:bg-slate-800 rounded-lg cursor-pointer"
           >
@@ -228,8 +233,8 @@ export default function StoreManager({
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="sm:col-span-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="sm:col-span-3">
                   <label className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">
                     Nombre de la Tienda / Cliente *
                   </label>
@@ -261,6 +266,27 @@ export default function StoreManager({
                   </div>
                   <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 block">
                     Precio por kilo de tortilla
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">
+                    Precio Masa / Kg ($) *
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2.5 text-slate-400 font-semibold text-sm">$</span>
+                    <input 
+                      type="number"
+                      step="any"
+                      inputMode="decimal"
+                      required
+                      value={precioMasa}
+                      onChange={(e) => setPrecioMasa(parseFloat(e.target.value) || 0)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-xl pl-7 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono min-h-[44px]"
+                    />
+                  </div>
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 block">
+                    Precio por kilo de masa
                   </span>
                 </div>
 
@@ -378,7 +404,7 @@ export default function StoreManager({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">
                       Precio Tortilla / Kg ($)
@@ -392,6 +418,24 @@ export default function StoreManager({
                         required
                         value={tiendaEditando.precioBase}
                         onChange={(e) => setTiendaEditando({ ...tiendaEditando, precioBase: parseFloat(e.target.value) || 0 })}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-xl pl-7 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 font-mono min-h-[44px]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">
+                      Precio Masa / Kg ($)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-2.5 text-slate-400 font-semibold">$</span>
+                      <input 
+                        type="number"
+                        step="any"
+                        inputMode="decimal"
+                        required
+                        value={tiendaEditando.precioMasa !== undefined ? tiendaEditando.precioMasa : (config.precioMasaDefault || 18.00)}
+                        onChange={(e) => setTiendaEditando({ ...tiendaEditando, precioMasa: parseFloat(e.target.value) || 0 })}
                         className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white rounded-xl pl-7 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 font-mono min-h-[44px]"
                       />
                     </div>
@@ -550,6 +594,9 @@ export default function StoreManager({
                     <span className="flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-lg border border-emerald-200/50 dark:border-emerald-900/40">
                       <DollarSign className="w-3.5 h-3.5 shrink-0" /> ${tienda.precioBase.toFixed(2)}/kg
                     </span>
+                    <span className="flex items-center gap-1 font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-lg border border-amber-200/50 dark:border-amber-900/40">
+                      Masa: ${(tienda.precioMasa !== undefined && tienda.precioMasa > 0 ? tienda.precioMasa : (config.precioMasaDefault || 18.00)).toFixed(2)}/kg
+                    </span>
                     <span className="flex items-center gap-1 font-bold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-lg border border-amber-200/50 dark:border-amber-900/40">
                       Frijol: ${(tienda.precioFrijol !== undefined && tienda.precioFrijol > 0 ? tienda.precioFrijol : config.precioFrijolDefault).toFixed(2)}/pz
                     </span>
@@ -628,6 +675,7 @@ export default function StoreManager({
 
               <div className="bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-xl text-xs space-y-1.5 text-slate-600 dark:text-slate-300 border border-slate-100 dark:border-slate-800">
                 <div>Precio Tortilla: <strong className="text-slate-900 dark:text-white font-mono">${tiendaAEliminar.precioBase.toFixed(2)}/kg</strong></div>
+                <div>Precio Masa: <strong className="text-slate-900 dark:text-white font-mono">${(tiendaAEliminar.precioMasa !== undefined && tiendaAEliminar.precioMasa > 0 ? tiendaAEliminar.precioMasa : (config.precioMasaDefault || 18.00)).toFixed(2)}/kg</strong></div>
                 {tiendaAEliminar.ubicacion && (
                   <div>Ubicación: <strong>{tiendaAEliminar.ubicacion}</strong></div>
                 )}

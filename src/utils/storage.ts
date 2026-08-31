@@ -15,6 +15,7 @@ const STORAGE_KEYS = {
 export const DEFAULT_CONFIG: ConfigGeneral = {
   nombreTortilleria: 'Mi Tortillería',
   precioKgDefault: 22.00,
+  precioMasaDefault: 18.00,
   precioFrijolDefault: 18.00,
   precioOtrosDefault: 15.00,
   precioTotoposDefault: 30.00,
@@ -114,18 +115,24 @@ export function calcularTotalesFila(
   fila: FilaReparto, 
   precioFrijol: number = 18.00,
   precioTotopos: number = 30.00,
-  precioSalsas: number = 20.00
+  precioSalsas: number = 20.00,
+  precioMasa: number = 18.00
 ): { kgNetos: number; totalVenta: number; pagoSugerido: number; deudor: number; estado: 'PAGADO' | 'DEBE' | 'PARCIAL' } {
   const kgNetos = Math.max(0, (fila.kgManana || 0) + (fila.kgTarde || 0) + ((fila.mediosKilos || 0) * 0.5) - (fila.cambios || 0));
   const precioFrijolEfectivo = (fila.precioFrijolHistorico !== undefined && fila.precioFrijolHistorico !== null && fila.precioFrijolHistorico > 0)
     ? fila.precioFrijolHistorico
     : (precioFrijol || 18.00);
 
+  const precioMasaEfectivo = (fila.precioMasaHistorico !== undefined && fila.precioMasaHistorico !== null && fila.precioMasaHistorico > 0)
+    ? fila.precioMasaHistorico
+    : (precioMasa || 18.00);
+
   // Frijol neto a cobrar: entregado menos devolución / merma de frijol
   const frijolNeto = Math.max(0, (fila.frijol || 0) - (fila.mermaFrijol || 0));
 
   const totalVenta = parseFloat((
     (kgNetos * (fila.precioBaseHistorico || 0)) + 
+    ((fila.kgMasa || 0) * precioMasaEfectivo) +
     (frijolNeto * precioFrijolEfectivo) + 
     ((fila.totopos || 0) * (precioTotopos || 30.00)) + 
     ((fila.salsas || 0) * (precioSalsas || 20.00)) + 
@@ -156,7 +163,8 @@ export function calcularTotalesDia(
   reparto: RepartoDia, 
   precioFrijol: number,
   precioTotopos: number = 30.00,
-  precioSalsas: number = 20.00
+  precioSalsas: number = 20.00,
+  precioMasa: number = 18.00
 ): RepartoDia {
   let totalGeneralKg = 0;
   let totalVentaPesos = 0;
@@ -164,7 +172,7 @@ export function calcularTotalesDia(
   let totalDeudaPesos = 0;
 
   const filasActualizadas = reparto.filas.map(fila => {
-    const { kgNetos, totalVenta, deudor } = calcularTotalesFila(fila, precioFrijol, precioTotopos, precioSalsas);
+    const { kgNetos, totalVenta, deudor } = calcularTotalesFila(fila, precioFrijol, precioTotopos, precioSalsas, precioMasa);
     totalGeneralKg += kgNetos;
     totalVentaPesos += totalVenta;
     totalCobradoPesos += fila.pago;
@@ -197,9 +205,11 @@ export function iniciarNuevoReparto(
       tiendaId: t.id,
       tiendaNombre: t.nombre,
       precioBaseHistorico: t.precioBase,
+      precioMasaHistorico: (t.precioMasa !== undefined && t.precioMasa > 0) ? t.precioMasa : (config.precioMasaDefault || 18.00),
       precioFrijolHistorico: (t.precioFrijol !== undefined && t.precioFrijol > 0) ? t.precioFrijol : config.precioFrijolDefault,
       kgManana: 0,
       kgTarde: 0,
+      kgMasa: 0,
       mediosKilos: 0,
       cambios: 0,
       frijol: 0,

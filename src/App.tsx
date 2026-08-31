@@ -71,7 +71,9 @@ import {
   clearAllFirebaseData,
   seedDatabaseIfEmpty,
   logoutFirebase,
-  onAuthUserChanged
+  onAuthUserChanged,
+  checkAuthRedirectResult,
+  getUserProfile
 } from './lib/firebase';
 
 export default function App() {
@@ -326,18 +328,51 @@ export default function App() {
     }
   }, []);
 
-  // Listen to Firebase auth state changes to keep user in sync
+  // Listen to Firebase auth state changes to keep user in sync and handle Google sign-in/redirect seamlessly
   useEffect(() => {
-    const unsubscribe = onAuthUserChanged((firebaseUser) => {
-      if (firebaseUser && user && !user.isGuest) {
-        if (!user.uid || user.uid !== firebaseUser.uid || (!user.photoURL && firebaseUser.photoURL)) {
-          const updatedUser: UserAccount = {
-            ...user,
+    // 1. Process any pending OAuth redirect result
+    checkAuthRedirectResult().then((redirectUser) => {
+      if (redirectUser) {
+        setUser(redirectUser);
+        setIsLocked(false);
+        localStorage.setItem('t_control_logged_user', JSON.stringify(redirectUser));
+      }
+    });
+
+    // 2. Real-time Firebase Auth listener
+    const unsubscribe = onAuthUserChanged(async (firebaseUser) => {
+      if (firebaseUser) {
+        if (!user || user.isGuest || user.uid !== firebaseUser.uid) {
+          const profile = await getUserProfile(firebaseUser.uid);
+          const activeAccount: UserAccount = profile || {
             uid: firebaseUser.uid,
             userId: firebaseUser.uid,
-            photoURL: firebaseUser.photoURL || user.photoURL || '',
-            email: firebaseUser.email || user.email,
-            nombre: user.nombre || firebaseUser.displayName || 'Usuario'
+            email: firebaseUser.email || '',
+            nombre: firebaseUser.displayName || 'Usuario de Google',
+            role: 'administrador',
+            tortilleria: 'Mi Tortillería de Reparto',
+            pin: Math.floor(1000 + Math.random() * 9000).toString(),
+            photoURL: firebaseUser.photoURL || '',
+            authProvider: 'google.com',
+            lastLoginAt: new Date().toISOString(),
+            createdAt: new Date().toISOString()
+          };
+          setUser(activeAccount);
+          setIsLocked(false);
+          localStorage.setItem('t_control_logged_user', JSON.stringify(activeAccount));
+          
+          try {
+            const rawAccounts = localStorage.getItem('t_control_accounts');
+            const accounts: UserAccount[] = rawAccounts ? JSON.parse(rawAccounts) : [];
+            const filtered = accounts.filter(a => a.email.toLowerCase() !== activeAccount.email.toLowerCase());
+            localStorage.setItem('t_control_accounts', JSON.stringify([...filtered, activeAccount]));
+          } catch (e) {
+            console.warn('Error updating accounts cache:', e);
+          }
+        } else if (!user.photoURL && firebaseUser.photoURL) {
+          const updatedUser: UserAccount = {
+            ...user,
+            photoURL: firebaseUser.photoURL
           };
           setUser(updatedUser);
           localStorage.setItem('t_control_logged_user', JSON.stringify(updatedUser));

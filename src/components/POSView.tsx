@@ -54,6 +54,7 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
   // Active Catalog based on Config
   const catalog = [
     { id: 'tortilla_normal', nombre: 'Tortilla Normal (Kg)', precio: config.precioKgDefault, esPorPeso: true },
+    { id: 'masa_fresca', nombre: 'Masa de Maíz (Kg)', precio: config.precioMasaDefault ?? 18.00, esPorPeso: true },
     { id: 'medio_kg', nombre: 'Paquete ½ Kg (Tortilla)', precio: config.precioKgDefault / 2, esPorPeso: false },
     { id: 'frijol', nombre: 'Frijol Cocido (Pza)', precio: config.precioFrijolDefault, esPorPeso: false },
     { id: 'totopos', nombre: 'Totopos Bolsa (Pza)', precio: config.precioTotoposDefault ?? 30, esPorPeso: false },

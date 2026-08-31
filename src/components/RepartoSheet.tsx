@@ -500,13 +500,14 @@ export default function RepartoSheet({
           updates.kgTarde !== undefined || 
           updates.mediosKilos !== undefined ||
           updates.cambios !== undefined || 
+          updates.kgMasa !== undefined ||
           updates.frijol !== undefined || 
           updates.mermaFrijol !== undefined ||
           updates.totopos !== undefined || 
           updates.salsas !== undefined || 
           updates.otros !== undefined
         )) {
-          const { totalVenta } = calcularTotalesFila(filaActualizada, config.precioFrijolDefault, config.precioTotoposDefault, config.precioSalsasDefault);
+          const { totalVenta } = calcularTotalesFila(filaActualizada, config.precioFrijolDefault, config.precioTotoposDefault, config.precioSalsasDefault, config.precioMasaDefault);
           filaActualizada.pago = totalVenta;
         }
         
@@ -520,7 +521,7 @@ export default function RepartoSheet({
       filas: nuevasFilas
     };
 
-    onActualizarReparto(calcularTotalesDia(repartoActualizado, config.precioFrijolDefault, config.precioTotoposDefault, config.precioSalsasDefault));
+    onActualizarReparto(calcularTotalesDia(repartoActualizado, config.precioFrijolDefault, config.precioTotoposDefault, config.precioSalsasDefault, config.precioMasaDefault));
   };
 
   // Immediate state update helper for the modal with real-time auto-pago recalculation
@@ -533,7 +534,8 @@ export default function RepartoSheet({
           updated,
           config.precioFrijolDefault,
           config.precioTotoposDefault,
-          config.precioSalsasDefault
+          config.precioSalsasDefault,
+          config.precioMasaDefault
         );
         updated.pago = totalVenta;
       }
@@ -570,6 +572,7 @@ export default function RepartoSheet({
       kgTarde: tiendaSeleccionada.kgTarde,
       mediosKilos: tiendaSeleccionada.mediosKilos ?? 0,
       cambios: tiendaSeleccionada.cambios,
+      kgMasa: tiendaSeleccionada.kgMasa ?? 0,
       frijol: tiendaSeleccionada.frijol,
       mermaFrijol: tiendaSeleccionada.mermaFrijol ?? 0,
       totopos: tiendaSeleccionada.totopos ?? 0,
@@ -578,6 +581,7 @@ export default function RepartoSheet({
       pago: tiendaSeleccionada.pago,
       pagoManual: tiendaSeleccionada.pagoManual,
       notas: tiendaSeleccionada.notas,
+      precioMasaHistorico: tiendaSeleccionada.precioMasaHistorico,
       precioFrijolHistorico: tiendaSeleccionada.precioFrijolHistorico
     });
 
@@ -594,7 +598,7 @@ export default function RepartoSheet({
   const setPagoCompleto = () => {
     if (!tiendaSeleccionada) return;
     triggerHaptic(20);
-    const { totalVenta } = calcularTotalesFila(tiendaSeleccionada, config.precioFrijolDefault, config.precioTotoposDefault, config.precioSalsasDefault);
+    const { totalVenta } = calcularTotalesFila(tiendaSeleccionada, config.precioFrijolDefault, config.precioTotoposDefault, config.precioSalsasDefault, config.precioMasaDefault);
     setTiendaSeleccionada({
       ...tiendaSeleccionada,
       pago: totalVenta,
@@ -1459,6 +1463,69 @@ export default function RepartoSheet({
                 </div>
 
                 <div className={modoLectura ? "grid grid-cols-1 sm:grid-cols-2 gap-6" : "grid grid-cols-1 sm:grid-cols-2 gap-4"}>
+                  {/* SECCION MASA (KG) */}
+                  {(() => {
+                    const precioMasa = (tiendaSeleccionada.precioMasaHistorico !== undefined && tiendaSeleccionada.precioMasaHistorico > 0
+                      ? tiendaSeleccionada.precioMasaHistorico
+                      : (config.precioMasaDefault || 18.00));
+                    const kgMasa = tiendaSeleccionada.kgMasa || 0;
+                    const subtotalMasa = kgMasa * precioMasa;
+
+                    return (
+                      <div className="space-y-2 bg-amber-50/60 dark:bg-amber-950/20 p-3.5 rounded-2xl border border-amber-200/60 dark:border-amber-900/40">
+                        <div className="flex justify-between items-center">
+                          <span className={itemLabelClass}>Masa (Kg)</span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-bold text-amber-900 dark:text-amber-300 bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 rounded-md font-mono">
+                              ${precioMasa.toFixed(2)}/kg
+                            </span>
+                            <span className={itemValueClass('text-amber-700 dark:text-amber-300')}>{kgMasa} kg</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <button 
+                            type="button"
+                            onClick={() => { triggerHaptic(); updateTiendaField({ kgMasa: Math.max(0, (tiendaSeleccionada.kgMasa || 0) - 1) }); }}
+                            className={itemBtnMinusClass}
+                          >
+                            -1
+                          </button>
+                          <input 
+                            type="number"
+                            step="any"
+                            value={tiendaSeleccionada.kgMasa || ''}
+                            onChange={(e) => {
+                              const v = parseFloat(e.target.value);
+                              updateTiendaField({ kgMasa: isNaN(v) ? 0 : Math.max(0, v) });
+                            }}
+                            placeholder="0"
+                            className={itemInputClass}
+                          />
+                          <button 
+                            type="button"
+                            onClick={() => { triggerHaptic(); updateTiendaField({ kgMasa: (tiendaSeleccionada.kgMasa || 0) + 1 }); }}
+                            className={itemBtnPlusClass('bg-amber-600 hover:bg-amber-700', 'text-white', 'border-amber-600')}
+                          >
+                            +1
+                          </button>
+                          <button 
+                            type="button"
+                            onClick={() => { triggerHaptic(); updateTiendaField({ kgMasa: (tiendaSeleccionada.kgMasa || 0) + 5 }); }}
+                            className="bg-amber-100 hover:bg-amber-200 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200 text-xs font-bold px-2.5 py-2 rounded-lg border border-amber-200 cursor-pointer active:scale-95 transition-transform"
+                          >
+                            +5
+                          </button>
+                        </div>
+                        {kgMasa > 0 && (
+                          <div className="flex justify-between items-center text-[11px] font-bold text-amber-800 dark:text-amber-300 pt-1 border-t border-amber-200/50 dark:border-amber-900/30">
+                            <span>Subtotal Masa:</span>
+                            <span className="font-mono">${subtotalMasa.toFixed(2)}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {/* D. SECCION FRIJOL (ENTREGA + DEVOLUCION UNIFICADA Y PREMIUM) */}
                   {(() => {
                     const precioFrijol = (tiendaSeleccionada.precioFrijolHistorico !== undefined && tiendaSeleccionada.precioFrijolHistorico > 0 

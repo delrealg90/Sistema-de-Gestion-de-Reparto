@@ -76,7 +76,11 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
     }
   }, []);
 
-  const handleGoogleLogin = async () => {
+  const handleGoogleLogin = async (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     if (!isOnline) {
       setError('Debes estar conectado a internet para iniciar sesión con Google.');
       return;
@@ -500,57 +504,57 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
               </>
             )}
           </button>
+        </form>
 
-          <div className="flex items-center justify-center my-4 text-[10px] font-bold text-slate-600 uppercase tracking-widest">
-            <span>— o también —</span>
-          </div>
+        <div className="flex items-center justify-center my-4 text-[10px] font-bold text-slate-600 uppercase tracking-widest">
+          <span>— o también —</span>
+        </div>
 
-          <div className="space-y-3">
-            {/* Google Sign-In / Register Button */}
+        <div className="space-y-3">
+          {/* Google Sign-In / Register Button */}
+          <button
+            type="button"
+            onClick={handleGoogleLogin}
+            disabled={loading}
+            className="w-full bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 border border-slate-300 py-3.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-all shadow-md disabled:opacity-50"
+          >
+            <svg className="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v3.92h6.61c-.29 1.5-1.14 2.78-2.4 3.63v3.01h3.87c2.26-2.08 3.66-5.14 3.66-8.79z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.97-1.08 7.96-2.91l-3.87-3.01c-1.08.72-2.45 1.16-4.09 1.16-3.15 0-5.81-2.13-6.76-5.01H1.31v3.1A12 12 0 0012 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.24 14.23A7.16 7.16 0 014.8 12c0-.79.13-1.57.38-2.31V6.59H1.31A11.94 11.94 0 000 12c0 1.92.45 3.74 1.31 5.41l3.93-3.18z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.96 1.19 15.24 0 12 0 7.31 0 3.32 2.69 1.31 6.59l3.93 3.18c.95-2.88 3.61-5.02 6.76-5.02z"
+              />
+            </svg>
+            <span>{isLogin ? 'Iniciar Sesión con Google' : 'Registrar mi Tortillería con Google'}</span>
+          </button>
+
+          {/* Direct Google Access Link */}
+          <div className="text-center">
             <button
               type="button"
-              onClick={handleGoogleLogin}
-              disabled={loading}
-              className="w-full bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 border border-slate-300 py-3.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-all shadow-md disabled:opacity-50"
+              onClick={() => {
+                setGoogleEmailInput(email && email.includes('@') ? email : 'delrealg90@gmail.com');
+                setGoogleNombreInput(nombre || '');
+                setGoogleTortilleriaInput(tortilleria || 'Mi Tortillería');
+                setShowGoogleModal(true);
+              }}
+              className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium underline cursor-pointer"
             >
-              <svg className="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24">
-                <path
-                  fill="#4285F4"
-                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v3.92h6.61c-.29 1.5-1.14 2.78-2.4 3.63v3.01h3.87c2.26-2.08 3.66-5.14 3.66-8.79z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.97-1.08 7.96-2.91l-3.87-3.01c-1.08.72-2.45 1.16-4.09 1.16-3.15 0-5.81-2.13-6.76-5.01H1.31v3.1A12 12 0 0012 24z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.24 14.23A7.16 7.16 0 014.8 12c0-.79.13-1.57.38-2.31V6.59H1.31A11.94 11.94 0 000 12c0 1.92.45 3.74 1.31 5.41l3.93-3.18z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.96 1.19 15.24 0 12 0 7.31 0 3.32 2.69 1.31 6.59l3.93 3.18c.95-2.88 3.61-5.02 6.76-5.02z"
-                />
-              </svg>
-              <span>{isLogin ? 'Iniciar Sesión con Google' : 'Registrar mi Tortillería con Google'}</span>
+              ¿Problemas con la ventana emergente de Google? Acceso directo con correo Google
             </button>
-
-            {/* Direct Google Access Link */}
-            <div className="text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setGoogleEmailInput(email && email.includes('@') ? email : 'delrealg90@gmail.com');
-                  setGoogleNombreInput(nombre || '');
-                  setGoogleTortilleriaInput(tortilleria || 'Mi Tortillería');
-                  setShowGoogleModal(true);
-                }}
-                className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium underline cursor-pointer"
-              >
-                ¿Problemas con la ventana emergente de Google? Acceso directo con correo Google
-              </button>
-            </div>
           </div>
-        </form>
+        </div>
 
         {/* Auth Toggle footer */}
         <div className="mt-6 pt-5 border-t border-slate-800 text-center">

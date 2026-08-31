@@ -9,6 +9,10 @@
           "type": "number",
           "description": "Default price per kg of tortilla"
         },
+        "precioMasaDefault": {
+          "type": "number",
+          "description": "Default price per kg of dough"
+        },
         "precioFrijolDefault": {
           "type": "number",
           "description": "Default price per bag of beans"
@@ -52,6 +56,10 @@
         "precioBase": {
           "type": "number",
           "description": "Specific price base for this store"
+        },
+        "precioMasa": {
+          "type": "number",
+          "description": "Specific dough price base for this store"
         },
         "precioFrijol": {
           "type": "number",

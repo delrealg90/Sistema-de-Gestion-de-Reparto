@@ -8,6 +8,7 @@ export interface Tienda {
   nombre: string;
   ubicacion: string;
   precioBase: number; // Precio por kg específico de esta tienda (ej. $22.00)
+  precioMasa?: number; // Precio por kg de masa específico de esta tienda (ej. $18.00)
   precioFrijol?: number; // Precio base de frijol específico de esta tienda (ej. $18.00)
   notas: string;
   activo: boolean;
@@ -19,9 +20,11 @@ export interface FilaReparto {
   tiendaId: string;
   tiendaNombre: string;
   precioBaseHistorico: number; // Guardar el precio de tortilla que tenía en ese momento
+  precioMasaHistorico?: number; // Guardar el precio de masa que tenía en ese momento
   precioFrijolHistorico?: number; // Guardar el precio de frijol que tenía en ese momento
   kgManana: number;
   kgTarde: number;
+  kgMasa?: number; // Kg de masa entregados/vendidos
   mediosKilos?: number; // Cantidad de paquetes de medio kg vendidos
   cambios: number; // Kg devueltos o merma
   frijol: number;  // Cantidad de paquetes de frijol vendidos
@@ -55,6 +58,7 @@ export interface RepartoDia {
 
 export interface ConfigGeneral {
   precioKgDefault: number;
+  precioMasaDefault?: number; // Precio default de masa por kg (ej. $18.00)
   precioFrijolDefault: number;
   precioOtrosDefault: number;
   precioTotoposDefault?: number; // Precio default de totopos
