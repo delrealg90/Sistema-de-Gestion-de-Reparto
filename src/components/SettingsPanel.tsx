@@ -91,6 +91,45 @@ export default function SettingsPanel({
   const [precioSalsasDefault, setPrecioSalsasDefault] = useState(config.precioSalsasDefault ?? 20.00);
   const [pantallaInicialDefault, setPantallaInicialDefault] = useState(config.pantallaInicialDefault || 'reparto');
 
+  // Inventory thresholds state
+  const [umbralMinimoHarinaSacos, setUmbralMinimoHarinaSacos] = useState(config.umbralMinimoHarinaSacos ?? 10);
+  const [umbralMinimoGasLitros, setUmbralMinimoGasLitros] = useState(config.umbralMinimoGasLitros ?? 150);
+
+  // High contrast mode for outdoor sunlight state
+  const [modoAltoContraste, setModoAltoContraste] = useState<boolean>(() => {
+    return Boolean(config.modoAltoContraste || (typeof document !== 'undefined' && document.documentElement.classList.contains('high-contrast')));
+  });
+
+  // Toggle outdoor high-contrast mode with instant DOM class application
+  const toggleAltoContraste = (nuevoValor: boolean) => {
+    setModoAltoContraste(nuevoValor);
+    if (typeof document !== 'undefined') {
+      if (nuevoValor) {
+        document.documentElement.classList.add('high-contrast');
+      } else {
+        document.documentElement.classList.remove('high-contrast');
+      }
+    }
+    const updated: ConfigGeneral = {
+      ...config,
+      nombreTortilleria: nombreTortilleria.trim() || 'Tortillería',
+      precioKgDefault: Number(precioKgDefault) || 22.00,
+      precioMasaDefault: Number(precioMasaDefault) || 18.00,
+      precioFrijolDefault: Number(precioFrijolDefault) || 18.00,
+      precioOtrosDefault: config.precioOtrosDefault,
+      precioTotoposDefault: Number(precioTotoposDefault) || 30.00,
+      precioSalsasDefault: Number(precioSalsasDefault) || 20.00,
+      repartidores,
+      rutas,
+      pantallaInicialDefault: pantallaInicialDefault as any,
+      umbralMinimoHarinaSacos: Number(umbralMinimoHarinaSacos) || 10,
+      umbralMinimoGasLitros: Number(umbralMinimoGasLitros) || 150,
+      modoAltoContraste: nuevoValor
+    };
+    onSaveConfig(updated);
+    showFeedback(nuevoValor ? '¡Modo Alto Contraste para Exteriores activado!' : 'Modo estándar restaurado.');
+  };
+
   // Riders & Routes state
   const [repartidores, setRepartidores] = useState<string[]>(config.repartidores);
   const [nuevoRepartidor, setNuevoRepartidor] = useState('');
@@ -321,10 +360,13 @@ export default function SettingsPanel({
       precioSalsasDefault: Number(precioSalsasDefault) || 20.00,
       repartidores,
       rutas,
-      pantallaInicialDefault: pantallaInicialDefault as any
+      pantallaInicialDefault: pantallaInicialDefault as any,
+      umbralMinimoHarinaSacos: Number(umbralMinimoHarinaSacos) || 10,
+      umbralMinimoGasLitros: Number(umbralMinimoGasLitros) || 150,
+      modoAltoContraste: Boolean(modoAltoContraste)
     };
     onSaveConfig(updatedConfig);
-    showFeedback('¡Parámetros y precios guardados con éxito!');
+    showFeedback('¡Parámetros, umbrales y precios guardados con éxito!');
   };
 
   // Rider actions
@@ -712,6 +754,42 @@ export default function SettingsPanel({
                   <option value="pos">💰 Caja / POS</option>
                   <option value="historial">📋 Historial / Pedidos</option>
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1.5">
+                  Umbral Mín. Harina (Sacos)
+                </label>
+                <div className="relative">
+                  <input 
+                    type="number"
+                    step="any"
+                    min="1"
+                    inputMode="decimal"
+                    value={umbralMinimoHarinaSacos}
+                    onChange={(e) => setUmbralMinimoHarinaSacos(parseFloat(e.target.value) || 0)}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-700/50 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 font-mono font-bold text-slate-800 dark:text-slate-100 min-h-[44px]"
+                    placeholder="Ej. 10"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1.5">
+                  Umbral Mín. Gas L.P. (Litros)
+                </label>
+                <div className="relative">
+                  <input 
+                    type="number"
+                    step="any"
+                    min="1"
+                    inputMode="decimal"
+                    value={umbralMinimoGasLitros}
+                    onChange={(e) => setUmbralMinimoGasLitros(parseFloat(e.target.value) || 0)}
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-700/50 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 font-mono font-bold text-slate-800 dark:text-slate-100 min-h-[44px]"
+                    placeholder="Ej. 150"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1276,6 +1354,76 @@ export default function SettingsPanel({
                   <span>{isTestingBiometric ? 'Comprobando Sensor...' : 'Probar Huella / FaceID Ahora'}</span>
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* OUTDOOR HIGH-CONTRAST MODE CARD (PARA REPARTIDORES BAJO SOL DIRECTO) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100 dark:border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className={`p-3 rounded-xl flex items-center justify-center shrink-0 ${
+                  modoAltoContraste 
+                    ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30' 
+                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}>
+                  <Sun className={`w-6 h-6 ${modoAltoContraste ? 'animate-spin' : ''}`} />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                      Modo Alto Contraste (Exteriores / Sol Directo)
+                    </h3>
+                    <span className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
+                      modoAltoContraste
+                        ? 'bg-amber-500 text-slate-950 font-black'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                    }`}>
+                      {modoAltoContraste ? '☀️ ACTIVO (MÁXIMA LEGIBILIDAD)' : 'Estándar'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Eleva la saturación, bordes oscuros, fuentes gruesas y contraste óptico para facilitar la lectura de rutas y cobros bajo la luz del sol en campo.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3 self-start sm:self-auto">
+                <button
+                  type="button"
+                  id="high-contrast-toggle-switch"
+                  role="switch"
+                  aria-checked={modoAltoContraste}
+                  onClick={() => toggleAltoContraste(!modoAltoContraste)}
+                  className={`relative inline-flex h-8 w-15 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 ${
+                    modoAltoContraste ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none inline-block h-7 w-7 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out flex items-center justify-center text-[10px] ${
+                      modoAltoContraste ? 'translate-x-7 text-amber-600 font-bold' : 'translate-x-0 text-slate-400'
+                    }`}
+                  >
+                    <Sun className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Info className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span className="font-medium text-[11px]">
+                  Diseñado para repartidores en motocicleta o ruta: incrementa el grosor de los números de cobro y los botones de entrega.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleAltoContraste(!modoAltoContraste)}
+                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs shrink-0 cursor-pointer shadow-xs active:scale-95"
+              >
+                {modoAltoContraste ? 'Desactivar' : 'Activar Modo Sol'}
+              </button>
             </div>
           </div>
         </motion.div>

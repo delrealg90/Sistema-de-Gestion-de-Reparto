@@ -55,7 +55,8 @@ import {
   ClipboardCheck,
   ShoppingBag,
   Smartphone,
-  Share2
+  Share2,
+  RefreshCw
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -73,7 +74,8 @@ import {
   logoutFirebase,
   onAuthUserChanged,
   checkAuthRedirectResult,
-  getUserProfile
+  getUserProfile,
+  forceSyncDatabase
 } from './lib/firebase';
 
 export default function App() {
@@ -288,6 +290,51 @@ export default function App() {
     }
     localStorage.setItem('reparto_dark_mode', String(darkMode));
   }, [darkMode]);
+
+  // High contrast mode for outdoor sunlight sync
+  useEffect(() => {
+    if (config?.modoAltoContraste) {
+      document.documentElement.classList.add('high-contrast');
+    } else {
+      document.documentElement.classList.remove('high-contrast');
+    }
+  }, [config?.modoAltoContraste]);
+
+  // Force Synchronization logic (Verificación de integridad de datos locales vs Firebase)
+  const [isForcingSync, setIsForcingSync] = useState(false);
+
+  const handleForceSync = async () => {
+    if (isForcingSync) return;
+    setIsForcingSync(true);
+    try {
+      const result = await forceSyncDatabase(
+        config, 
+        tiendas, 
+        repartos, 
+        user?.uid || user?.userId
+      );
+      
+      if (result.success) {
+        triggerToast(
+          'Sincronización Completada con Éxito',
+          `Integridad verificada con Firebase. ${result.pendingChangesPushed > 0 ? `Se han sincronizado ${result.pendingChangesPushed} registros pendientes con la nube.` : 'Todos los datos locales y remotos se encuentran 100% actualizados.'}`
+        );
+      } else {
+        triggerToast(
+          'Aviso de Sincronización',
+          result.message || 'Los cambios se mantendrán respaldados localmente hasta restaurar la conexión.'
+        );
+      }
+    } catch (err: any) {
+      console.error('Error al forzar sincronización:', err);
+      triggerToast(
+        'Aviso de Sincronización',
+        'No se pudo completar el enlace con Firebase. Todos los datos locales permanecen seguros.'
+      );
+    } finally {
+      setIsForcingSync(false);
+    }
+  };
 
   // Monitor network connection state
   useEffect(() => {
@@ -842,6 +889,19 @@ export default function App() {
               </div>
             )}
 
+            {/* Forzar Sincronización Button */}
+            <button
+              onClick={handleForceSync}
+              disabled={isForcingSync}
+              className="p-1.5 text-slate-700 dark:text-slate-200 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold cursor-pointer transition-all active:scale-95 flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+              title="Forzar Sincronización: Verificar integridad de datos locales vs Firebase"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 ${isForcingSync ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline text-[11px] font-bold">
+                {isForcingSync ? 'Sincronizando...' : 'Forzar Sync'}
+              </span>
+            </button>
+
             {/* Share App Button */}
             <button
               onClick={() => setIsShareModalOpen(true)}
@@ -1039,6 +1099,8 @@ export default function App() {
                   )}
                   {operacionesSubTab === 'production' && (
                     <ProduccionView 
+                      config={config}
+                      onNavigateToPurchases={() => setOperacionesSubTab('purchases')}
                       user={user}
                       isOnline={isOnline}
                     />

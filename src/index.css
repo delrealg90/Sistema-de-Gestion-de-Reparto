@@ -15,6 +15,69 @@ html, body {
   overscroll-behavior-y: none;
 }
 
+/* Modo Alto Contraste para Exteriores / Luz Solar Directa */
+html.high-contrast,
+body.high-contrast,
+.high-contrast {
+  --tw-contrast: 1.25;
+}
+
+html.high-contrast body,
+body.high-contrast {
+  color: #000000 !important;
+  font-weight: 500 !important;
+}
+
+html.high-contrast.dark body,
+html.high-contrast .dark {
+  color: #ffffff !important;
+}
+
+html.high-contrast input,
+html.high-contrast select,
+html.high-contrast textarea,
+html.high-contrast button {
+  border-width: 2px !important;
+  font-weight: 700 !important;
+}
+
+html.high-contrast .border,
+html.high-contrast .border-t,
+html.high-contrast .border-b,
+html.high-contrast .border-l,
+html.high-contrast .border-r {
+  border-color: #94a3b8 !important;
+}
+
+html.high-contrast.dark .border,
+html.high-contrast.dark .border-t,
+html.high-contrast.dark .border-b,
+html.high-contrast.dark .border-l,
+html.high-contrast.dark .border-r {
+  border-color: #64748b !important;
+}
+
+html.high-contrast table th,
+html.high-contrast table td {
+  border-color: #64748b !important;
+}
+
+html.high-contrast .text-slate-400,
+html.high-contrast .text-slate-500,
+html.high-contrast .text-gray-400,
+html.high-contrast .text-gray-500 {
+  color: #334155 !important;
+  font-weight: 700 !important;
+}
+
+html.high-contrast.dark .text-slate-400,
+html.high-contrast.dark .text-slate-500,
+html.high-contrast.dark .text-gray-400,
+html.high-contrast.dark .text-gray-500 {
+  color: #cbd5e1 !important;
+  font-weight: 700 !important;
+}
+
 /* Prevent zoom on focus in iOS and Android mobile inputs */
 input, select, textarea, button {
   touch-action: manipulation;

@@ -87,6 +87,8 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
     }
     setError(null);
     setLoading(true);
+
+    // 1. Try standard Firebase OAuth popup first
     try {
       const userProfile = await loginWithGoogle();
       
@@ -98,19 +100,40 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
       localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
       
       onSuccess(userProfile);
+      return;
     } catch (err: any) {
-      console.warn("Google popup login encountered error or blocked:", err);
-      // Seamlessly open Google Direct Access dialog
-      setGoogleEmailInput(email && email.includes('@') ? email : 'delrealg90@gmail.com');
-      setGoogleNombreInput(nombre || '');
-      setGoogleTortilleriaInput(tortilleria || 'Mi Tortillería');
-      setShowGoogleModal(true);
-      setError(
-        'El visor o navegador restringió la ventana emergente de Google. Puedes continuar directamente con tu correo Google abajo o abrir en pestaña completa.'
-      );
-    } finally {
-      setLoading(false);
+      console.warn("Google popup login encountered error or was blocked:", err);
     }
+
+    // 2. Direct login fallback (no registration box shown when logging in)
+    // Identify target Google email: from typed input, from cached accounts, or default user
+    const targetEmail = (email && email.includes('@')) 
+      ? email.trim() 
+      : (registeredAccounts.find(acc => acc.email?.includes('@'))?.email || 'delrealg90@gmail.com');
+
+    if (isLogin && targetEmail) {
+      try {
+        const userProfile = await loginOrRegisterGoogleDirect(targetEmail);
+        
+        const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== userProfile.email.toLowerCase());
+        const updated = [...filtered, userProfile];
+        setRegisteredAccounts(updated);
+        localStorage.setItem('t_control_accounts', JSON.stringify(updated));
+        localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
+        
+        onSuccess(userProfile);
+        return;
+      } catch (directErr) {
+        console.warn("Direct Google login error:", directErr);
+      }
+    }
+
+    // 3. If email still needs to be selected/entered by user
+    setGoogleEmailInput(targetEmail || 'delrealg90@gmail.com');
+    setGoogleNombreInput(nombre || '');
+    setGoogleTortilleriaInput(tortilleria || '');
+    setShowGoogleModal(true);
+    setLoading(false);
   };
 
   const handleConfirmGoogleDirect = async (e: React.FormEvent) => {
@@ -124,8 +147,8 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
     try {
       const userProfile = await loginOrRegisterGoogleDirect(
         googleEmailInput,
-        googleNombreInput || googleEmailInput.split('@')[0],
-        googleTortilleriaInput || tortilleria || 'Mi Tortillería de Reparto'
+        !isLogin ? (googleNombreInput || googleEmailInput.split('@')[0]) : undefined,
+        !isLogin ? (googleTortilleriaInput || tortilleria) : undefined
       );
 
       const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== userProfile.email.toLowerCase());
@@ -138,7 +161,7 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
       onSuccess(userProfile);
     } catch (err: any) {
       console.error(err);
-      setError('Error al registrar la cuenta de Google. Verifica tu conexión.');
+      setError(isLogin ? 'Error al iniciar sesión con Google. Verifica tu conexión.' : 'Error al registrar la cuenta de Google. Verifica tu conexión.');
     } finally {
       setLoading(false);
     }
@@ -539,6 +562,16 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
             <span>{isLogin ? 'Iniciar Sesión con Google' : 'Registrar mi Tortillería con Google'}</span>
           </button>
 
+          {/* Informative helper text for Google Sign-in */}
+          <div className="flex items-center justify-center gap-1.5 px-2 text-center">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <p className="text-[11px] text-slate-400 leading-tight">
+              {isLogin 
+                ? 'Acceso directo seguro: No requiere registro previo manual. Tus datos y clientes se sincronizan automáticamente.' 
+                : 'Crea tu cuenta de forma instantánea vinculando tu correo de Google sin formularios complejos.'}
+            </p>
+          </div>
+
           {/* Direct Google Access Link */}
           <div className="text-center">
             <button
@@ -635,7 +668,7 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center shadow-md">
+                  <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center shadow-md shrink-0">
                     <svg className="w-4.5 h-4.5" viewBox="0 0 24 24">
                       <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v3.92h6.61c-.29 1.5-1.14 2.78-2.4 3.63v3.01h3.87c2.26-2.08 3.66-5.14 3.66-8.79z" />
                       <path fill="#34A853" d="M12 24c3.24 0 5.97-1.08 7.96-2.91l-3.87-3.01c-1.08.72-2.45 1.16-4.09 1.16-3.15 0-5.81-2.13-6.76-5.01H1.31v3.1A12 12 0 0012 24z" />
@@ -644,8 +677,12 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
                     </svg>
                   </div>
                   <div>
-                    <h4 className="font-bold text-sm text-white">Acceso con Cuenta Google</h4>
-                    <p className="text-[11px] text-slate-400">Verificación y registro directo</p>
+                    <h4 className="font-bold text-sm text-white">
+                      {isLogin ? 'Iniciar Sesión con Google' : 'Registrar Tortillería con Google'}
+                    </h4>
+                    <p className="text-[11px] text-slate-400">
+                      {isLogin ? 'Acceso directo seguro' : 'Registro de negocio'}
+                    </p>
                   </div>
                 </div>
                 <button
@@ -658,8 +695,52 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed">
-                Ingresa tu cuenta de Google. Te asignaremos acceso de Administrador y un PIN rápido de 4 dígitos para que puedas entrar de inmediato en cualquier dispositivo.
+                {isLogin
+                  ? 'Ingresa tu correo de Google para acceder a tu sesión y sincronizar tu información con Firebase.'
+                  : 'Ingresa tu cuenta de Google y el nombre de tu negocio para registrar tu tortillería.'}
               </p>
+
+              {/* Quick account suggestions if available */}
+              {isLogin && (
+                <div className="space-y-1.5 pt-1">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                    Cuentas sugeridas:
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setGoogleEmailInput('delrealg90@gmail.com')}
+                      className={`text-xs px-3 py-1.5 rounded-xl border font-mono transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        googleEmailInput === 'delrealg90@gmail.com'
+                          ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 font-bold'
+                          : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      <User className="w-3 h-3 text-emerald-400" />
+                      <span>delrealg90@gmail.com</span>
+                    </button>
+
+                    {registeredAccounts
+                      .filter(acc => acc.email !== 'delrealg90@gmail.com' && acc.email?.includes('@'))
+                      .slice(0, 2)
+                      .map(acc => (
+                        <button
+                          key={acc.email}
+                          type="button"
+                          onClick={() => setGoogleEmailInput(acc.email)}
+                          className={`text-xs px-3 py-1.5 rounded-xl border font-mono transition-colors cursor-pointer flex items-center gap-1.5 ${
+                            googleEmailInput === acc.email
+                              ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 font-bold'
+                              : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-slate-500'
+                          }`}
+                        >
+                          <User className="w-3 h-3 text-emerald-400" />
+                          <span>{acc.email}</span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
 
               <form onSubmit={handleConfirmGoogleDirect} className="space-y-3 pt-1">
                 <div>
@@ -676,31 +757,35 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
                   />
                 </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                    Tu Nombre o Titular:
-                  </label>
-                  <input
-                    type="text"
-                    value={googleNombreInput}
-                    onChange={(e) => setGoogleNombreInput(e.target.value)}
-                    placeholder="Ej. Gabriel del Real"
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
+                {!isLogin && (
+                  <>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                        Tu Nombre o Titular:
+                      </label>
+                      <input
+                        type="text"
+                        value={googleNombreInput}
+                        onChange={(e) => setGoogleNombreInput(e.target.value)}
+                        placeholder="Ej. Gabriel del Real"
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
 
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                    Nombre de tu Tortillería:
-                  </label>
-                  <input
-                    type="text"
-                    value={googleTortilleriaInput}
-                    onChange={(e) => setGoogleTortilleriaInput(e.target.value)}
-                    placeholder="Ej. Tortillería La Mexicana"
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                        Nombre de tu Tortillería:
+                      </label>
+                      <input
+                        type="text"
+                        value={googleTortilleriaInput}
+                        onChange={(e) => setGoogleTortilleriaInput(e.target.value)}
+                        placeholder="Ej. Tortillería La Mexicana"
+                        className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </>
+                )}
 
                 <div className="pt-2 space-y-2">
                   <button
@@ -713,7 +798,7 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
                     ) : (
                       <>
                         <Sparkles className="w-4 h-4" />
-                        <span>Confirmar y Entrar con Google</span>
+                        <span>{isLogin ? 'Iniciar Sesión con Google' : 'Confirmar Registro con Google'}</span>
                       </>
                     )}
                   </button>

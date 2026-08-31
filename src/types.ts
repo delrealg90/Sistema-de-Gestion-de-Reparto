@@ -67,6 +67,9 @@ export interface ConfigGeneral {
   rutas: string[];
   nombreTortilleria: string;
   pantallaInicialDefault?: 'reparto' | 'dashboard' | 'produccion' | 'pos' | 'historial';
+  umbralMinimoHarinaSacos?: number; // Umbral mínimo de alerta para sacos de harina (ej. 10)
+  umbralMinimoGasLitros?: number;   // Umbral mínimo de alerta para litros de gas (ej. 150)
+  modoAltoContraste?: boolean;      // Modo alto contraste para exteriores/sol directo
   userId?: string;
   updatedBy?: string;
 }

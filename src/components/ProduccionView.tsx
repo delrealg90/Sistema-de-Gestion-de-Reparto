@@ -17,9 +17,15 @@ import {
   ShieldCheck,
   Save,
   CheckCircle2,
-  Info
+  Info,
+  AlertTriangle,
+  AlertOctagon,
+  ShoppingBag,
+  Sliders,
+  ArrowRight,
+  TrendingDown
 } from 'lucide-react';
-import { UserAccount } from '../types';
+import { ConfigGeneral, UserAccount } from '../types';
 
 interface ProduccionRegistro {
   id: string;
@@ -36,10 +42,12 @@ interface ProduccionRegistro {
 
 interface ProduccionViewProps {
   user: UserAccount | null;
+  config?: ConfigGeneral;
   isOnline: boolean;
+  onNavigateToPurchases?: () => void;
 }
 
-export default function ProduccionView({ user, isOnline }: ProduccionViewProps) {
+export default function ProduccionView({ user, config, isOnline, onNavigateToPurchases }: ProduccionViewProps) {
   const [registros, setRegistros] = useState<ProduccionRegistro[]>([]);
   
   // Form state
@@ -51,6 +59,19 @@ export default function ProduccionView({ user, isOnline }: ProduccionViewProps) 
   const [salsasPz, setSalsasPz] = useState('');
   const [observaciones, setObservaciones] = useState('');
 
+  // Initial / Base warehouse stock state (stored in localStorage)
+  const [baseStockHarina, setBaseStockHarina] = useState<number>(() => {
+    const saved = localStorage.getItem('t_control_stock_base_harina');
+    return saved !== null ? Number(saved) : 25; // Default 25 sacos if not set
+  });
+  const [baseStockGas, setBaseStockGas] = useState<number>(() => {
+    const saved = localStorage.getItem('t_control_stock_base_gas');
+    return saved !== null ? Number(saved) : 400; // Default 400 liters if not set
+  });
+  const [showAdjustStockModal, setShowAdjustStockModal] = useState(false);
+  const [tempStockHarina, setTempStockHarina] = useState(baseStockHarina.toString());
+  const [tempStockGas, setTempStockGas] = useState(baseStockGas.toString());
+
   const [notif, setNotif] = useState<string | null>(null);
 
   useEffect(() => {
@@ -61,6 +82,33 @@ export default function ProduccionView({ user, isOnline }: ProduccionViewProps) 
       setRegistros([]);
     }
   }, []);
+
+  // Compute purchases of flour and gas from Compras log
+  const [comprasHarina, setComprasHarina] = useState(0);
+  const [comprasGas, setComprasGas] = useState(0);
+
+  useEffect(() => {
+    try {
+      const rawCompras = localStorage.getItem('t_control_compras');
+      if (rawCompras) {
+        const parsed = JSON.parse(rawCompras);
+        let hTotal = 0;
+        let gTotal = 0;
+        parsed.forEach((c: any) => {
+          const prodLower = (c.producto || '').toLowerCase();
+          if (prodLower.includes('harina') || prodLower.includes('maiz') || prodLower.includes('maíz')) {
+            hTotal += Number(c.cantidad || 0);
+          } else if (prodLower.includes('gas') || prodLower.includes('lp') || prodLower.includes('litro')) {
+            gTotal += Number(c.cantidad || 0);
+          }
+        });
+        setComprasHarina(hTotal);
+        setComprasGas(gTotal);
+      }
+    } catch (e) {
+      console.warn('Error reading purchases for inventory:', e);
+    }
+  }, [registros]);
 
   const handleAgregarRegistro = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,30 +164,208 @@ export default function ProduccionView({ user, isOnline }: ProduccionViewProps) 
     }
   };
 
+  const handleSaveAdjustStock = (e: React.FormEvent) => {
+    e.preventDefault();
+    const h = parseFloat(tempStockHarina) || 0;
+    const g = parseFloat(tempStockGas) || 0;
+    setBaseStockHarina(h);
+    setBaseStockGas(g);
+    localStorage.setItem('t_control_stock_base_harina', h.toString());
+    localStorage.setItem('t_control_stock_base_gas', g.toString());
+    setShowAdjustStockModal(false);
+    setNotif('¡Inventario base actualizado correctamente!');
+    setTimeout(() => setNotif(null), 3500);
+  };
+
   // Compute stats of today / latest logs
   const totalKgProd = registros.reduce((acc, curr) => acc + curr.kgNormal + (curr.kgMedios * 0.5), 0);
-  const totalSacos = registros.reduce((acc, curr) => acc + curr.sacosHarina, 0);
-  const totalGas = registros.reduce((acc, curr) => acc + curr.gasLiters, 0);
+  const totalSacosConsumidos = registros.reduce((acc, curr) => acc + curr.sacosHarina, 0);
+  const totalGasConsumido = registros.reduce((acc, curr) => acc + curr.gasLiters, 0);
 
   // Yield formula: kilograms of tortillas produced per sack of flour
-  const efficiencyYield = totalSacos > 0 ? (totalKgProd / totalSacos) : 0;
+  const efficiencyYield = totalSacosConsumidos > 0 ? (totalKgProd / totalSacosConsumidos) : 0;
+
+  // Inventory thresholds defined in config (with sensible defaults)
+  const umbralHarina = config?.umbralMinimoHarinaSacos ?? 10;
+  const umbralGas = config?.umbralMinimoGasLitros ?? 150;
+
+  // Projected remaining inventory: (Base Stock + Purchases) - Consumed in production
+  const stockProyectadoHarina = Math.max(0, (baseStockHarina + comprasHarina) - totalSacosConsumidos);
+  const stockProyectadoGas = Math.max(0, (baseStockGas + comprasGas) - totalGasConsumido);
+
+  // Average daily consumption to estimate remaining days
+  const avgSacosDia = registros.length > 0 ? Math.max(1, totalSacosConsumidos / Math.max(1, registros.length)) : 4;
+  const avgGasDia = registros.length > 0 ? Math.max(10, totalGasConsumido / Math.max(1, registros.length)) : 50;
+
+  const diasHarinaRestantes = Math.floor(stockProyectadoHarina / avgSacosDia);
+  const diasGasRestantes = Math.floor(stockProyectadoGas / avgGasDia);
+
+  // Alert triggers
+  const alertaHarinaBaja = stockProyectadoHarina <= umbralHarina;
+  const alertaGasBajo = stockProyectadoGas <= umbralGas;
+  const hayAlertasInsumos = alertaHarinaBaja || alertaGasBajo;
 
   return (
     <div className="space-y-6">
       
-      {/* Title Header */}
-      <div>
-        <h2 className="text-xl font-extrabold text-slate-950 dark:text-white uppercase tracking-tight flex items-center gap-2">
-          🏭 Control de Producción y Fábrica
-        </h2>
-        <p className="text-xs text-slate-500 font-medium font-mono">
-          Bitácora de manufactura, molienda y consumo de gas de tortillería
-        </p>
+      {/* Title Header with Stock Adjustment button */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-extrabold text-slate-950 dark:text-white uppercase tracking-tight flex items-center gap-2">
+            🏭 Control de Producción y Fábrica
+          </h2>
+          <p className="text-xs text-slate-500 font-medium font-mono">
+            Bitácora de manufactura, molienda y monitoreo de inventario de insumos
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setTempStockHarina(stockProyectadoHarina.toString());
+            setTempStockGas(stockProyectadoGas.toString());
+            setShowAdjustStockModal(true);
+          }}
+          className="self-start sm:self-auto py-2 px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border border-slate-200 dark:border-slate-700 shadow-xs"
+        >
+          <Sliders className="w-3.5 h-3.5" />
+          <span>Ajustar Stock de Almacén</span>
+        </button>
       </div>
 
-      {/* Stats Cards */}
+      {/* VISUAL CRITICAL INVENTORY ALERTS */}
+      {hayAlertasInsumos && (
+        <div className="space-y-3">
+          {alertaHarinaBaja && (
+            <div className="bg-rose-50 dark:bg-rose-950/40 border-2 border-rose-500/40 dark:border-rose-600/50 rounded-2xl p-4 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-pulse">
+              <div className="flex items-start gap-3.5">
+                <div className="p-2.5 bg-rose-600 text-white rounded-xl shadow-xs shrink-0 mt-0.5 sm:mt-0">
+                  <AlertOctagon className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider bg-rose-200 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 px-2 py-0.5 rounded-md">
+                      ⚠️ Alerta Crítica de Insumo
+                    </span>
+                    <span className="text-xs font-extrabold text-rose-950 dark:text-rose-100">
+                      Inventario Bajo de Harina
+                    </span>
+                  </div>
+                  <p className="text-xs text-rose-800 dark:text-rose-300 mt-1 font-medium leading-relaxed">
+                    Stock actual proyectado: <strong>{stockProyectadoHarina.toFixed(1)} sacos</strong> (Por debajo del umbral mínimo de <strong>{umbralHarina} sacos</strong>).
+                    {diasHarinaRestantes <= 2 ? ` ¡Quedan aproximadamente ${diasHarinaRestantes} día(s) de producción!` : ''}
+                  </p>
+                </div>
+              </div>
+
+              {onNavigateToPurchases && (
+                <button
+                  type="button"
+                  onClick={onNavigateToPurchases}
+                  className="w-full sm:w-auto py-2 px-3.5 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>Pedir Harina / Registrar Compra</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {alertaGasBajo && (
+            <div className="bg-amber-50 dark:bg-amber-950/40 border-2 border-amber-500/40 dark:border-amber-600/50 rounded-2xl p-4 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <div className="p-2.5 bg-amber-600 text-white rounded-xl shadow-xs shrink-0 mt-0.5 sm:mt-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 px-2 py-0.5 rounded-md">
+                      🔥 Advertencia de Combustible
+                    </span>
+                    <span className="text-xs font-extrabold text-amber-950 dark:text-amber-100">
+                      Nivel de Gas L.P. Estacionario Bajo
+                    </span>
+                  </div>
+                  <p className="text-xs text-amber-800 dark:text-amber-300 mt-1 font-medium leading-relaxed">
+                    Nivel estimado restante: <strong>{stockProyectadoGas.toFixed(0)} Litros</strong> (Umbral de reserva configurado: <strong>{umbralGas} Litros</strong>).
+                    {diasGasRestantes <= 3 ? ` Se estima reserva para ${diasGasRestantes} día(s) de encendido de hornos.` : ''}
+                  </p>
+                </div>
+              </div>
+
+              {onNavigateToPurchases && (
+                <button
+                  type="button"
+                  onClick={onNavigateToPurchases}
+                  className="w-full sm:w-auto py-2 px-3.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  <span>Programar Pipa de Gas</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Stats & Projected Inventory Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         
+        {/* INVENTARIO HARINA CARD */}
+        <div className={`p-4 rounded-2xl border transition-all shadow-sm ${alertaHarinaBaja ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800' : 'bg-white dark:bg-slate-900 border-gray-100 dark:border-slate-800'}`}>
+          <div className="flex items-center justify-between">
+            <span className="text-[9px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">STOCK HARINA</span>
+            <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full uppercase ${alertaHarinaBaja ? 'bg-rose-600 text-white animate-pulse' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'}`}>
+              {alertaHarinaBaja ? 'Bajo Umbral' : 'Óptimo'}
+            </span>
+          </div>
+          <div className="mt-2 flex justify-between items-baseline">
+            <h3 className={`text-xl font-black tracking-tight ${alertaHarinaBaja ? 'text-rose-600 dark:text-rose-400' : 'text-slate-800 dark:text-white'}`}>
+              {stockProyectadoHarina.toFixed(1)}
+            </h3>
+            <span className="text-[9px] text-slate-400 font-bold font-mono">Sacos Disp.</span>
+          </div>
+          <div className="mt-2 w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+            <div 
+              className={`h-full transition-all ${alertaHarinaBaja ? 'bg-rose-600' : 'bg-emerald-500'}`}
+              style={{ width: `${Math.min(100, (stockProyectadoHarina / (umbralHarina * 2)) * 100)}%` }}
+            />
+          </div>
+          <p className="text-[9px] text-slate-400 mt-1.5 flex justify-between">
+            <span>Mín: {umbralHarina} sacos</span>
+            <span>~{diasHarinaRestantes} d de reserva</span>
+          </p>
+        </div>
+
+        {/* INVENTARIO GAS CARD */}
+        <div className={`p-4 rounded-2xl border transition-all shadow-sm ${alertaGasBajo ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800' : 'bg-white dark:bg-slate-900 border-gray-100 dark:border-slate-800'}`}>
+          <div className="flex items-center justify-between">
+            <span className="text-[9px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">RESERVA GAS</span>
+            <span className={`text-[9px] font-black px-1.5 py-0.5 rounded-full uppercase ${alertaGasBajo ? 'bg-amber-600 text-white animate-pulse' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'}`}>
+              {alertaGasBajo ? 'Recarga Requerida' : 'Normal'}
+            </span>
+          </div>
+          <div className="mt-2 flex justify-between items-baseline">
+            <h3 className={`text-xl font-black tracking-tight ${alertaGasBajo ? 'text-amber-600 dark:text-amber-400' : 'text-slate-800 dark:text-white'}`}>
+              {stockProyectadoGas.toFixed(0)} L
+            </h3>
+            <span className="text-[9px] text-slate-400 font-bold font-mono">Tanque L.P.</span>
+          </div>
+          <div className="mt-2 w-full bg-slate-200 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden">
+            <div 
+              className={`h-full transition-all ${alertaGasBajo ? 'bg-amber-600' : 'bg-emerald-500'}`}
+              style={{ width: `${Math.min(100, (stockProyectadoGas / (umbralGas * 2)) * 100)}%` }}
+            />
+          </div>
+          <p className="text-[9px] text-slate-400 mt-1.5 flex justify-between">
+            <span>Mín: {umbralGas} L</span>
+            <span>~{diasGasRestantes} d de reserva</span>
+          </p>
+        </div>
+
+        {/* RENDIMIENTO CLAVE CARD */}
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm">
           <span className="text-[9px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">RENDIMIENTO CLAVE</span>
           <div className="mt-2 flex justify-between items-baseline">
@@ -151,31 +377,14 @@ export default function ProduccionView({ user, isOnline }: ProduccionViewProps) 
           <p className="text-[9px] text-slate-400 mt-1">Meta estándar: 42.0 kg / saco</p>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm">
-          <span className="text-[9px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">HARINA CONSUMIDA</span>
-          <div className="mt-2 flex justify-between items-baseline">
-            <h3 className="text-xl font-black text-slate-800 dark:text-white tracking-tight">{totalSacos} sacos</h3>
-            <span className="text-[9px] text-slate-400 font-bold font-mono">Totales</span>
-          </div>
-          <p className="text-[9px] text-slate-400 mt-1">Harina Nixtamalizada</p>
-        </div>
-
+        {/* TORTILLA PRODUCIDA CARD */}
         <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm">
           <span className="text-[9px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">TORTILLA PRODUCIDA</span>
           <div className="mt-2 flex justify-between items-baseline">
             <h3 className="text-xl font-black text-slate-800 dark:text-white tracking-tight">{totalKgProd.toFixed(1)} kg</h3>
-            <span className="text-[9px] text-slate-400 font-bold font-mono">Normal + Medios</span>
+            <span className="text-[9px] text-slate-400 font-bold font-mono">Acumulado</span>
           </div>
-          <p className="text-[9px] text-slate-400 mt-1">Listo para reparto/venta</p>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm">
-          <span className="text-[9px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-widest block">CONSUMO GAS</span>
-          <div className="mt-2 flex justify-between items-baseline">
-            <h3 className="text-xl font-black text-red-600 dark:text-red-400 tracking-tight">{totalGas} Lts</h3>
-            <span className="text-[9px] text-slate-400 font-bold font-mono">Hornos</span>
-          </div>
-          <p className="text-[9px] text-slate-400 mt-1">Gas L.P. Estacionario</p>
+          <p className="text-[9px] text-slate-400 mt-1">Consumo: {totalSacosConsumidos} sacos harina</p>
         </div>
       </div>
 
@@ -221,7 +430,7 @@ export default function ProduccionView({ user, isOnline }: ProduccionViewProps) 
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Harina (Sacos)</label>
+              <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wide">Harina Consumida (Sacos)</label>
               <input 
                 type="number" 
                 step="any"
@@ -351,13 +560,77 @@ export default function ProduccionView({ user, isOnline }: ProduccionViewProps) 
           <div className="mt-4 p-3 bg-orange-500/5 rounded-xl border border-orange-500/10 text-[10px] text-slate-400 font-medium flex items-start gap-2">
             <Info className="w-4 h-4 text-orange-500 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-slate-300 mb-0.5">Indicador de Eficiencia (Rendimiento):</p>
-              <span>Indica cuántos kilogramos de tortilla de maíz se obtuvieron de cada saco de harina procesado. Ayuda a detectar pérdidas por mermas, moliendas descuidadas o calibración inadecuada de hornos.</span>
+              <p className="font-bold text-slate-300 mb-0.5">Control de Eficiencia & Umbrales:</p>
+              <span>El sistema monitorea en tiempo real el consumo de harina y gas con respecto a los umbrales de seguridad definidos en la configuración para evitar paros de planta o desabastecimiento.</span>
             </div>
           </div>
         </div>
       </div>
 
+      {/* MODAL: AJUSTAR STOCK BASE */}
+      {showAdjustStockModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="absolute inset-0" onClick={() => setShowAdjustStockModal(false)} />
+          <form 
+            onSubmit={handleSaveAdjustStock}
+            className="relative z-10 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 max-w-sm w-full space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 bg-orange-100 dark:bg-orange-950/40 text-orange-600 dark:text-orange-400 rounded-xl shrink-0">
+                <Sliders className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white text-sm">Ajustar Inventario Físico</h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">Establece el conteo real en bodega</p>
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-2">
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Stock Actual Harina (Sacos)</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={tempStockHarina}
+                  onChange={e => setTempStockHarina(e.target.value)}
+                  className="w-full mt-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-orange-500"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="text-[10px] font-bold text-slate-500 uppercase">Reserva Actual Gas (Litros)</label>
+                <input
+                  type="number"
+                  step="any"
+                  value={tempStockGas}
+                  onChange={e => setTempStockGas(e.target.value)}
+                  className="w-full mt-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-none focus:border-orange-500"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3">
+              <button
+                type="button"
+                onClick={() => setShowAdjustStockModal(false)}
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-orange-600 hover:bg-orange-700 text-white shadow-xs cursor-pointer"
+              >
+                Guardar Stock
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
     </div>
   );
 }
+

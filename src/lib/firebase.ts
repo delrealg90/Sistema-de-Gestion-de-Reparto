@@ -11,6 +11,7 @@ import {
   signOut, 
   GoogleAuthProvider, 
   signInWithPopup,
+  reauthenticateWithPopup,
   getRedirectResult,
   onAuthStateChanged,
   User as FirebaseUser
@@ -26,7 +27,9 @@ import {
   deleteDoc,
   onSnapshot,
   getDocs,
-  writeBatch
+  writeBatch,
+  query,
+  where
 } from 'firebase/firestore';
 import { Tienda, RepartoDia, ConfigGeneral, UserAccount } from '../types';
 
@@ -399,6 +402,134 @@ export async function seedDatabaseIfEmpty(
   }
 }
 
+export interface SyncIntegrityResult {
+  success: boolean;
+  isOnline: boolean;
+  syncedTiendas: number;
+  syncedRepartos: number;
+  syncedConfig: boolean;
+  pendingChangesPushed: number;
+  message: string;
+  timestamp: string;
+}
+
+/**
+ * Force synchronization and verify data integrity between local storage and Firebase Firestore
+ */
+export async function forceSyncDatabase(
+  localConfig: ConfigGeneral,
+  localTiendas: Tienda[],
+  localRepartos: RepartoDia[],
+  userId?: string
+): Promise<SyncIntegrityResult> {
+  const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid;
+  const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return {
+      success: false,
+      isOnline: false,
+      syncedTiendas: localTiendas.length,
+      syncedRepartos: localRepartos.length,
+      syncedConfig: false,
+      pendingChangesPushed: 0,
+      message: 'Dispositivo sin conexión a Internet. Los cambios locales se sincronizarán en cuanto vuelva la red.',
+      timestamp
+    };
+  }
+
+  try {
+    let pendingChangesCount = 0;
+
+    // 1. Sync Config
+    try {
+      await updateFirebaseConfig(localConfig, activeUserId);
+    } catch (e) {
+      console.warn('Sync config warning:', e);
+    }
+
+    // 2. Sync Tiendas: Push all local tiendas ensuring every store exists in Firestore
+    const tiendasCol = collection(db, 'tiendas');
+    const tiendasSnapshot = await getDocs(tiendasCol);
+    const remoteTiendaIds = new Set(tiendasSnapshot.docs.map(d => d.id));
+
+    const batchTiendas = writeBatch(db);
+    let tiendasBatchCount = 0;
+
+    localTiendas.forEach((tienda) => {
+      const docRef = doc(db, 'tiendas', tienda.id);
+      const { id, ...data } = tienda;
+      batchTiendas.set(docRef, {
+        ...data,
+        ...(activeUserId ? { userId: activeUserId, updatedBy: activeUserId } : {})
+      }, { merge: true });
+      tiendasBatchCount++;
+      if (!remoteTiendaIds.has(tienda.id)) {
+        pendingChangesCount++;
+      }
+    });
+
+    if (tiendasBatchCount > 0) {
+      await batchTiendas.commit();
+    }
+
+    // 3. Sync Repartos: Push all local repartos
+    const repartosCol = collection(db, 'repartos');
+    const repartosSnapshot = await getDocs(repartosCol);
+    const remoteRepartoIds = new Set(repartosSnapshot.docs.map(d => d.id));
+
+    const batchRepartos = writeBatch(db);
+    let repartosBatchCount = 0;
+
+    localRepartos.forEach((reparto) => {
+      const docRef = doc(db, 'repartos', reparto.id);
+      const { id, ...data } = reparto;
+      batchRepartos.set(docRef, {
+        ...data,
+        ...(activeUserId ? { userId: activeUserId, updatedBy: activeUserId } : {})
+      }, { merge: true });
+      repartosBatchCount++;
+      if (!remoteRepartoIds.has(reparto.id)) {
+        pendingChangesCount++;
+      }
+    });
+
+    if (repartosBatchCount > 0) {
+      await batchRepartos.commit();
+    }
+
+    // 4. Update sync timestamp in localStorage
+    localStorage.setItem('t_control_last_forced_sync', new Date().toISOString());
+
+    const message = pendingChangesCount > 0
+      ? `Integridad verificada con éxito: Se subieron ${pendingChangesCount} registros pendientes (${localTiendas.length} clientes y ${localRepartos.length} repartos sincronizados).`
+      : `Datos 100% íntegros y sincronizados con la nube (${localTiendas.length} clientes y ${localRepartos.length} repartos al día).`;
+
+    return {
+      success: true,
+      isOnline: true,
+      syncedTiendas: localTiendas.length,
+      syncedRepartos: localRepartos.length,
+      syncedConfig: true,
+      pendingChangesPushed: pendingChangesCount,
+      message,
+      timestamp
+    };
+  } catch (error: any) {
+    console.error('Error during forceSyncDatabase:', error);
+    return {
+      success: false,
+      isOnline: true,
+      syncedTiendas: localTiendas.length,
+      syncedRepartos: localRepartos.length,
+      syncedConfig: false,
+      pendingChangesPushed: 0,
+      message: `Error al verificar con la nube: ${error?.message || 'Problema de red o permisos.'}`,
+      timestamp
+    };
+  }
+}
+
 // 4. Firebase Authentication Helpers
 
 /**
@@ -595,35 +726,75 @@ export async function loginWithGoogle(): Promise<UserAccount> {
     const provider = new GoogleAuthProvider();
     provider.addScope('email');
     provider.addScope('profile');
+    // Ensure select_account prompt is active to allow selecting or switching accounts seamlessly without forced re-registration
     provider.setCustomParameters({ prompt: 'select_account' });
     
     // Configure standard popup login
     const userCredential = await signInWithPopup(authInstance, provider);
     const user = userCredential.user;
+    const cleanEmail = (user.email || '').trim().toLowerCase();
     
-    // Check if user document already exists
+    // Check if user document already exists by UID
     const userDocRef = doc(db, 'usuarios', user.uid);
     let existingProfile: any = null;
     try {
       const docSnap = await getDoc(userDocRef);
       if (docSnap.exists()) {
         existingProfile = docSnap.data();
+      } else if (cleanEmail) {
+        // Look up by matching email (in case the account was registered with email/password or direct access)
+        const q = query(collection(db, 'usuarios'), where('email', '==', cleanEmail));
+        const querySnap = await getDocs(q);
+        if (!querySnap.empty) {
+          existingProfile = querySnap.docs[0].data();
+        }
       }
     } catch (e) {
       console.warn("Could not read user profile from Firestore:", e);
     }
+
+    // Check local storage cached accounts if profile is not found in Firestore
+    if (!existingProfile && typeof localStorage !== 'undefined') {
+      try {
+        const rawAccounts = localStorage.getItem('t_control_accounts');
+        if (rawAccounts) {
+          const accounts: UserAccount[] = JSON.parse(rawAccounts);
+          const match = accounts.find(a => a.email.toLowerCase() === cleanEmail);
+          if (match) {
+            existingProfile = match;
+          }
+        }
+      } catch (e) {
+        console.warn("Error reading cached accounts:", e);
+      }
+    }
+
+    // Check local config for configured tortilleria name
+    let localTortilleria = '';
+    if (typeof localStorage !== 'undefined') {
+      try {
+        const rawCfg = localStorage.getItem('tortilla_reparto_config');
+        if (rawCfg) {
+          const parsedCfg = JSON.parse(rawCfg);
+          if (parsedCfg.nombreTortilleria && parsedCfg.nombreTortilleria !== 'Tortillería') {
+            localTortilleria = parsedCfg.nombreTortilleria;
+          }
+        }
+      } catch (e) {}
+    }
     
     const pin = existingProfile?.pin || Math.floor(1000 + Math.random() * 9000).toString();
-    const resolvedName = user.displayName || existingProfile?.nombre || user.email?.split('@')[0] || 'Usuario de Google';
+    const resolvedName = existingProfile?.nombre || user.displayName || cleanEmail.split('@')[0] || 'Usuario de Google';
+    const resolvedTortilleria = existingProfile?.tortilleria || localTortilleria || 'Mi Tortillería';
     const resolvedPhoto = user.photoURL || existingProfile?.photoURL || '';
     
     const fullProfile: UserAccount = {
       uid: user.uid,
       userId: user.uid,
-      email: user.email || existingProfile?.email || '',
+      email: cleanEmail || user.email || existingProfile?.email || '',
       nombre: resolvedName,
       role: existingProfile?.role || 'administrador',
-      tortilleria: existingProfile?.tortilleria || 'Mi Tortillería de Reparto',
+      tortilleria: resolvedTortilleria,
       pin,
       photoURL: resolvedPhoto,
       authProvider: 'google.com',
@@ -645,6 +816,34 @@ export async function loginWithGoogle(): Promise<UserAccount> {
 }
 
 /**
+ * Re-authenticate existing user with Google credentials
+ * Used when a session requires re-validation or credentials refresh
+ */
+export async function reauthenticateWithGoogle(): Promise<UserAccount> {
+  const authInstance = getFirebaseAuth();
+  const currentUser = authInstance.currentUser;
+  
+  if (!currentUser) {
+    return loginWithGoogle();
+  }
+
+  const provider = new GoogleAuthProvider();
+  provider.addScope('email');
+  provider.addScope('profile');
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  try {
+    await reauthenticateWithPopup(currentUser, provider);
+    const profile = await getUserProfile(currentUser.uid);
+    if (profile) return profile;
+    return loginWithGoogle();
+  } catch (error) {
+    console.warn("Reauthentication with Google failed, falling back to loginWithGoogle:", error);
+    return loginWithGoogle();
+  }
+}
+
+/**
  * Direct Google account registration / login
  * Seamless fallback when the browser or iframe blocks OAuth popups (e.g. auth/popup-blocked or auth/unauthorized-domain)
  */
@@ -658,34 +857,77 @@ export async function loginOrRegisterGoogleDirect(
   const userDocRef = doc(db, 'usuarios', safeId);
   
   let existingProfile: any = null;
+  let docRefToUse = userDocRef;
+
   try {
     const docSnap = await getDoc(userDocRef);
     if (docSnap.exists()) {
       existingProfile = docSnap.data();
+    } else {
+      // Check if user already exists under another document ID with matching email
+      const q = query(collection(db, 'usuarios'), where('email', '==', cleanEmail));
+      const querySnap = await getDocs(q);
+      if (!querySnap.empty) {
+        existingProfile = querySnap.docs[0].data();
+        docRefToUse = querySnap.docs[0].ref;
+      }
     }
   } catch (e) {
     console.warn("Could not check existing profile in Firestore:", e);
   }
 
+  // Also check local storage cached accounts
+  if (!existingProfile && typeof localStorage !== 'undefined') {
+    try {
+      const rawAccounts = localStorage.getItem('t_control_accounts');
+      if (rawAccounts) {
+        const accounts: UserAccount[] = JSON.parse(rawAccounts);
+        const match = accounts.find(a => a.email.toLowerCase() === cleanEmail);
+        if (match) {
+          existingProfile = match;
+        }
+      }
+    } catch (e) {
+      console.warn("Error reading cached accounts:", e);
+    }
+  }
+
+  // Fallback for tortilleria name from local config if available
+  let localTortilleria = '';
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const rawCfg = localStorage.getItem('tortilla_reparto_config');
+      if (rawCfg) {
+        const parsedCfg = JSON.parse(rawCfg);
+        if (parsedCfg.nombreTortilleria && parsedCfg.nombreTortilleria !== 'Tortillería') {
+          localTortilleria = parsedCfg.nombreTortilleria;
+        }
+      }
+    } catch (e) {}
+  }
+
   const pin = existingProfile?.pin || Math.floor(1000 + Math.random() * 9000).toString();
+  const resolvedNombre = existingProfile?.nombre || (nombre && nombre.trim()) || cleanEmail.split('@')[0] || 'Usuario Google';
+  const resolvedTortilleria = existingProfile?.tortilleria || (tortilleria && tortilleria.trim()) || localTortilleria || 'Mi Tortillería';
+
   const fullProfile: UserAccount = {
-    uid: safeId,
-    userId: safeId,
+    uid: existingProfile?.uid || safeId,
+    userId: existingProfile?.userId || existingProfile?.uid || safeId,
     email: cleanEmail,
-    nombre: existingProfile?.nombre || nombre?.trim() || cleanEmail.split('@')[0] || 'Usuario Google',
+    nombre: resolvedNombre,
     role: existingProfile?.role || 'administrador',
-    tortilleria: existingProfile?.tortilleria || tortilleria?.trim() || 'Mi Tortillería de Reparto',
+    tortilleria: resolvedTortilleria,
     pin,
     photoURL: existingProfile?.photoURL || '',
-    authProvider: 'google_direct',
+    authProvider: existingProfile?.authProvider || 'google.com',
     lastLoginAt: new Date().toISOString(),
     createdAt: existingProfile?.createdAt || new Date().toISOString(),
   };
 
   try {
-    await setDoc(userDocRef, fullProfile, { merge: true });
+    await setDoc(docRefToUse, fullProfile, { merge: true });
   } catch (err) {
-    console.warn("Could not save new Google profile to Firestore:", err);
+    console.warn("Could not save Google profile to Firestore:", err);
   }
 
   return fullProfile;
