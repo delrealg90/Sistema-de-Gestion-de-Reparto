@@ -140,7 +140,7 @@ export default function SettingsPanel({
 
   const handleToggleBiometric = async () => {
     if (!biometricEnabled) {
-      // Trying to enable: prompt for confirmation test
+      // Trying to enable: prompt for confirmation test with retry logic
       setIsTestingBiometric(true);
       const res = await performBiometricAuth('Verifica tu huella o rostro para activar el acceso biométrico');
       setIsTestingBiometric(false);
@@ -149,7 +149,8 @@ export default function SettingsPanel({
         setBiometricUnlockEnabled(true);
         showFeedback('¡Desbloqueo biométrico (FaceID/Huella) activado con éxito!');
       } else {
-        showFeedback(res.error || 'No se completó la verificación biométrica.', 'error');
+        const errorMsg = res.error || 'No se completó la verificación biométrica.';
+        showFeedback(`${errorMsg} Puedes reintentarlo o usar tu PIN como respaldo.`, 'error');
       }
     } else {
       // Disable
@@ -166,7 +167,8 @@ export default function SettingsPanel({
     if (res.success) {
       showFeedback('¡Autenticación biométrica correcta y verificada!');
     } else {
-      showFeedback(res.error || 'Prueba biométrica no completada.', 'error');
+      const errorMsg = res.error || 'Prueba biométrica no completada.';
+      showFeedback(`${errorMsg} Puedes pulsar de nuevo para reintentar.`, 'error');
     }
   };
 
