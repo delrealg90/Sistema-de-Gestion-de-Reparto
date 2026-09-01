@@ -300,7 +300,7 @@ export default function DashboardView({
 
   const clientSummary = useMemo(() => {
     const map: Record<string, { nombre: string; totalKg: number; totalVenta: number; totalDeuda: number }> = {};
-    const configObj = getConfig();
+    const configObj = getConfig(user?.tenantId);
     const pFrijol = configObj?.precioFrijolDefault ?? 18;
     const pTotopos = configObj?.precioTotoposDefault ?? 30;
     const pSalsas = configObj?.precioSalsasDefault ?? 20;

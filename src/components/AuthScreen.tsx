@@ -24,7 +24,7 @@ import {
   CheckCircle2,
   X
 } from 'lucide-react';
-import { getTiendas, getConfig } from '../utils/storage';
+import { getTiendas, getConfig, saveConfig } from '../utils/storage';
 import { registerWithEmail, loginWithEmail, loginWithGoogle } from '../lib/firebase';
 import { getAppShareUrl, isRunningInIframe } from '../utils/share';
 import { UserAccount } from '../types';
@@ -161,10 +161,10 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         
         // Update local tortilleria config if present
         try {
-          const currentConfig = getConfig();
+          const currentConfig = getConfig(userProfile.tenantId);
           if (currentConfig && userProfile.tortilleria) {
             currentConfig.nombreTortilleria = userProfile.tortilleria;
-            localStorage.setItem('tortilla_reparto_config', JSON.stringify(currentConfig));
+            saveConfig(currentConfig, userProfile.tenantId);
           }
         } catch (e) {
           console.warn(e);
@@ -221,10 +221,10 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         
         // update config
         try {
-          const currentConfig = getConfig();
+          const currentConfig = getConfig(userProfile.tenantId);
           if (currentConfig) {
             currentConfig.nombreTortilleria = userProfile.tortilleria;
-            localStorage.setItem('tortilla_reparto_config', JSON.stringify(currentConfig));
+            saveConfig(currentConfig, userProfile.tenantId);
           }
         } catch (e) {
           console.warn(e);

@@ -26,6 +26,7 @@ import {
   TrendingDown
 } from 'lucide-react';
 import { ConfigGeneral, UserAccount } from '../types';
+import { getScopedKey } from '../utils/storage';
 
 interface ProduccionRegistro {
   id: string;
@@ -61,11 +62,13 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
 
   // Initial / Base warehouse stock state (stored in localStorage)
   const [baseStockHarina, setBaseStockHarina] = useState<number>(() => {
-    const saved = localStorage.getItem('t_control_stock_base_harina');
+    const key = getScopedKey('t_control_stock_base_harina', user?.tenantId);
+    const saved = localStorage.getItem(key);
     return saved !== null ? Number(saved) : 25; // Default 25 sacos if not set
   });
   const [baseStockGas, setBaseStockGas] = useState<number>(() => {
-    const saved = localStorage.getItem('t_control_stock_base_gas');
+    const key = getScopedKey('t_control_stock_base_gas', user?.tenantId);
+    const saved = localStorage.getItem(key);
     return saved !== null ? Number(saved) : 400; // Default 400 liters if not set
   });
   const [showAdjustStockModal, setShowAdjustStockModal] = useState(false);
@@ -75,13 +78,14 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
   const [notif, setNotif] = useState<string | null>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem('t_control_produccion_log');
+    const key = getScopedKey('t_control_produccion_log', user?.tenantId);
+    const saved = localStorage.getItem(key);
     if (saved) {
       setRegistros(JSON.parse(saved));
     } else {
       setRegistros([]);
     }
-  }, []);
+  }, [user?.tenantId]);
 
   // Compute purchases of flour and gas from Compras log
   const [comprasHarina, setComprasHarina] = useState(0);
@@ -89,7 +93,8 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
 
   useEffect(() => {
     try {
-      const rawCompras = localStorage.getItem('t_control_compras');
+      const key = getScopedKey('t_control_compras', user?.tenantId);
+      const rawCompras = localStorage.getItem(key);
       if (rawCompras) {
         const parsed = JSON.parse(rawCompras);
         let hTotal = 0;
@@ -141,7 +146,8 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
 
     const nuevos = [nuevo, ...registros];
     setRegistros(nuevos);
-    localStorage.setItem('t_control_produccion_log', JSON.stringify(nuevos));
+    const key = getScopedKey('t_control_produccion_log', user?.tenantId);
+    localStorage.setItem(key, JSON.stringify(nuevos));
 
     // Reset form
     setKgNormal('');
@@ -160,7 +166,8 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
     if (confirm('¿Eliminar este registro de producción?')) {
       const filtrados = registros.filter(r => r.id !== id);
       setRegistros(filtrados);
-      localStorage.setItem('t_control_produccion_log', JSON.stringify(filtrados));
+      const key = getScopedKey('t_control_produccion_log', user?.tenantId);
+      localStorage.setItem(key, JSON.stringify(filtrados));
     }
   };
 
@@ -170,8 +177,10 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
     const g = parseFloat(tempStockGas) || 0;
     setBaseStockHarina(h);
     setBaseStockGas(g);
-    localStorage.setItem('t_control_stock_base_harina', h.toString());
-    localStorage.setItem('t_control_stock_base_gas', g.toString());
+    const keyH = getScopedKey('t_control_stock_base_harina', user?.tenantId);
+    const keyG = getScopedKey('t_control_stock_base_gas', user?.tenantId);
+    localStorage.setItem(keyH, h.toString());
+    localStorage.setItem(keyG, g.toString());
     setShowAdjustStockModal(false);
     setNotif('¡Inventario base actualizado correctamente!');
     setTimeout(() => setNotif(null), 3500);

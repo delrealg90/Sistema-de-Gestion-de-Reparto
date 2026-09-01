@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfigGeneral, UserAccount } from '../types';
+import { getScopedKey } from '../utils/storage';
 
 interface CompraRecord {
   id: string;
@@ -71,13 +72,14 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
 
   // Load existing purchases
   useEffect(() => {
-    const saved = localStorage.getItem('t_control_compras');
+    const key = getScopedKey('t_control_compras', user?.tenantId);
+    const saved = localStorage.getItem(key);
     if (saved) {
       setCompras(JSON.parse(saved));
     } else {
       setCompras([]);
     }
-  }, [user]);
+  }, [user?.tenantId]);
 
   // Compute total automatically
   const totalCalculado = parseFloat((Number(cantidad || 0) * Number(costo || 0)).toFixed(2));
@@ -121,11 +123,15 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
     // Update local list
     const updatedCompras = [nuevaCompra, ...compras];
     setCompras(updatedCompras);
-    localStorage.setItem('t_control_compras', JSON.stringify(updatedCompras));
+    const compraKey = getScopedKey('t_control_compras', user?.tenantId);
+    localStorage.setItem(compraKey, JSON.stringify(updatedCompras));
 
     // Register into Audit logs and Timeline events so it updates the whole dashboard flow
-    const auditLogs = JSON.parse(localStorage.getItem('t_control_audit_logs') || '[]');
-    const timeline = JSON.parse(localStorage.getItem('t_control_timeline_events') || '[]');
+    const auditKey = getScopedKey('t_control_audit_logs', user?.tenantId);
+    const timelineKey = getScopedKey('t_control_timeline_events', user?.tenantId);
+
+    const auditLogs = JSON.parse(localStorage.getItem(auditKey) || '[]');
+    const timeline = JSON.parse(localStorage.getItem(timelineKey) || '[]');
 
     const newAuditLog = {
       id: 'audit-' + Date.now(),
@@ -146,8 +152,8 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
       detalles: `Cantidad: ${cantidad} x $${Number(costo).toFixed(2)} c/u.`
     };
 
-    localStorage.setItem('t_control_audit_logs', JSON.stringify([newAuditLog, ...auditLogs]));
-    localStorage.setItem('t_control_timeline_events', JSON.stringify([newTimelineEvent, ...timeline]));
+    localStorage.setItem(auditKey, JSON.stringify([newAuditLog, ...auditLogs]));
+    localStorage.setItem(timelineKey, JSON.stringify([newTimelineEvent, ...timeline]));
 
     // Trigger success state and clean inputs
     setSuccessNotif(`Compra registrada exitosamente como pago en ${tipo === 'EFECTIVO' ? 'Efectivo' : 'Crédito'}`);
@@ -165,7 +171,8 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
     if (confirm('¿Deseas eliminar este registro de compra?')) {
       const filtered = compras.filter(c => c.id !== id);
       setCompras(filtered);
-      localStorage.setItem('t_control_compras', JSON.stringify(filtered));
+      const key = getScopedKey('t_control_compras', user?.tenantId);
+      localStorage.setItem(key, JSON.stringify(filtered));
     }
   };
 

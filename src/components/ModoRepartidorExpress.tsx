@@ -260,7 +260,7 @@ export default function ModoRepartidorExpress({
         }
         return t;
       });
-      saveTiendas(updatedTiendas);
+      saveTiendas(updatedTiendas, user?.tenantId);
     }
   };
 

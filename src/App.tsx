@@ -304,14 +304,15 @@ export default function App() {
   const [isForcingSync, setIsForcingSync] = useState(false);
 
   const handleForceSync = async () => {
-    if (isForcingSync) return;
+    if (isForcingSync || !user?.tenantId) return;
     setIsForcingSync(true);
     try {
       const result = await forceSyncDatabase(
         config, 
         tiendas, 
         repartos, 
-        user?.uid || user?.userId
+        user.tenantId,
+        user.uid
       );
       
       if (result.success) {
@@ -352,28 +353,29 @@ export default function App() {
 
   // Initialize and load everything from storage on mount
   useEffect(() => {
-    initializeStorage();
+    const activeTenantId = user?.tenantId;
+    initializeStorage(activeTenantId);
     
     // 1. Load from localStorage immediately for instantaneous offline start
-    const loadedConfig = getConfig();
-    const loadedTiendas = getTiendas();
-    const loadedRepartos = getRepartos();
+    const loadedConfig = getConfig(activeTenantId);
+    const loadedTiendas = getTiendas(activeTenantId);
+    const loadedRepartos = getRepartos(activeTenantId);
     
     setConfig(loadedConfig);
     setTiendas(loadedTiendas);
     setRepartos(loadedRepartos);
 
     // Check if there is an ongoing reparto
-    const activeId = getRepartoActualId();
+    const activeId = getRepartoActualId(activeTenantId);
     if (activeId) {
       const active = loadedRepartos.find(r => r.id === activeId);
       if (active && !active.completado) {
         setRepartoActual(active);
       } else {
-        setRepartoActualId(null);
+        setRepartoActualId(null, activeTenantId);
       }
     }
-  }, []);
+  }, [user?.tenantId]);
 
   // Listen to Firebase auth state changes to keep user in sync and handle Google sign-in/redirect seamlessly
   useEffect(() => {
@@ -430,48 +432,48 @@ export default function App() {
     return () => unsubscribe();
   }, [user]);
 
-  const userSyncKey = user && !user.isGuest ? (user.uid || user.userId || user.email || 'user') : null;
+  const userSyncKey = user && !user.isGuest ? (user.tenantId || user.uid) : null;
   const hasSeededRef = useRef(false);
 
   // 2. Set up active real-time Firestore synchronization ONLY for registered users (non-guests)
   useEffect(() => {
-    if (!userSyncKey || !config) {
+    if (!userSyncKey || !config || !user?.tenantId) {
       return;
     }
 
     if (!hasSeededRef.current) {
       hasSeededRef.current = true;
-      seedDatabaseIfEmpty(config, tiendas, repartos, user?.uid || user?.userId);
+      seedDatabaseIfEmpty(config, tiendas, repartos, user.tenantId, user.uid);
     }
 
-    const unsubConfig = listenConfig((firebaseConfig) => {
+    const unsubConfig = listenConfig(user.tenantId, (firebaseConfig) => {
       if (firebaseConfig) {
         setConfig(firebaseConfig);
-        saveConfig(firebaseConfig);
+        saveConfig(firebaseConfig, user.tenantId);
       }
     });
 
-    const unsubTiendas = listenTiendas((firebaseTiendas) => {
+    const unsubTiendas = listenTiendas(user.tenantId, (firebaseTiendas) => {
       if (firebaseTiendas) {
         setTiendas(firebaseTiendas);
-        saveTiendas(firebaseTiendas);
+        saveTiendas(firebaseTiendas, user.tenantId);
       }
     });
 
-    const unsubRepartos = listenRepartos((firebaseRepartos) => {
+    const unsubRepartos = listenRepartos(user.tenantId, (firebaseRepartos) => {
       if (firebaseRepartos) {
         setRepartos(firebaseRepartos);
-        saveRepartos(firebaseRepartos);
+        saveRepartos(firebaseRepartos, user.tenantId);
         
         // Sync active reparto details if it changed remotely or via cache
-        const currentActiveId = getRepartoActualId();
+        const currentActiveId = getRepartoActualId(user.tenantId);
         if (currentActiveId) {
           const active = firebaseRepartos.find(r => r.id === currentActiveId);
           if (active && !active.completado) {
             setRepartoActual(active);
           } else {
             setRepartoActual(null);
-            setRepartoActualId(null);
+            setRepartoActualId(null, user.tenantId);
           }
         }
       }
@@ -553,14 +555,14 @@ export default function App() {
     // Save to local storage & state first for instant response
     const nuevosRepartos = [nuevo, ...repartos];
     setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos);
+    saveRepartos(nuevosRepartos, user?.tenantId);
     
     setRepartoActual(nuevo);
-    setRepartoActualId(nuevo.id);
+    setRepartoActualId(nuevo.id, user?.tenantId);
 
     // Sync to Firebase
-    if (user && !user.isGuest) {
-      setFirebaseReparto(nuevo, user.uid || user.userId);
+    if (user && !user.isGuest && user.tenantId) {
+      setFirebaseReparto(nuevo, user.tenantId, user.uid);
     }
 
     if (!isOnline) {
@@ -577,11 +579,11 @@ export default function App() {
     
     const nuevosRepartos = repartos.map(r => r.id === updatedReparto.id ? updatedReparto : r);
     setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos);
+    saveRepartos(nuevosRepartos, user?.tenantId);
 
     // Sync to Firebase
-    if (user && !user.isGuest) {
-      setFirebaseReparto(updatedReparto, user.uid || user.userId);
+    if (user && !user.isGuest && user.tenantId) {
+      setFirebaseReparto(updatedReparto, user.tenantId, user.uid);
     }
 
     if (!isOnline) {
@@ -604,14 +606,14 @@ export default function App() {
 
     const nuevosRepartos = repartos.map(r => r.id === cerrado.id ? cerrado : r);
     setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos);
+    saveRepartos(nuevosRepartos, user?.tenantId);
 
     setRepartoActual(null);
-    setRepartoActualId(null);
+    setRepartoActualId(null, user?.tenantId);
 
     // Sync to Firebase
-    if (user && !user.isGuest) {
-      setFirebaseReparto(cerrado, user.uid || user.userId);
+    if (user && !user.isGuest && user.tenantId) {
+      setFirebaseReparto(cerrado, user.tenantId, user.uid);
     }
 
     if (!isOnline) {
@@ -631,10 +633,10 @@ export default function App() {
     const repartoId = repartoActual.id;
     const nuevosRepartos = repartos.filter(r => r.id !== repartoId);
     setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos);
+    saveRepartos(nuevosRepartos, user?.tenantId);
 
     setRepartoActual(null);
-    setRepartoActualId(null);
+    setRepartoActualId(null, user?.tenantId);
 
     if (user && !user.isGuest) {
       deleteFirebaseReparto(repartoId);
@@ -651,11 +653,11 @@ export default function App() {
   const handleEliminarReparto = (id: string) => {
     const nuevosRepartos = repartos.filter(r => r.id !== id);
     setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos);
+    saveRepartos(nuevosRepartos, user?.tenantId);
 
     if (repartoActual && repartoActual.id === id) {
       setRepartoActual(null);
-      setRepartoActualId(null);
+      setRepartoActualId(null, user?.tenantId);
     }
 
     if (user && !user.isGuest) {
@@ -681,13 +683,13 @@ export default function App() {
     
     setTiendas((prevTiendas) => {
       const nuevas = [...prevTiendas, tiendaCompleta];
-      saveTiendas(nuevas);
+      saveTiendas(nuevas, user?.tenantId);
       return nuevas;
     });
 
     // Sync to Firebase
-    if (user && !user.isGuest) {
-      setFirebaseTienda(tiendaCompleta, user.uid || user.userId);
+    if (user && !user.isGuest && user.tenantId) {
+      setFirebaseTienda(tiendaCompleta, user.tenantId, user.uid);
     }
 
     if (!isOnline) {
@@ -701,13 +703,13 @@ export default function App() {
   const handleActualizarTienda = (tiendaActualizada: Tienda) => {
     setTiendas((prevTiendas) => {
       const nuevas = prevTiendas.map(t => t.id === tiendaActualizada.id ? tiendaActualizada : t);
-      saveTiendas(nuevas);
+      saveTiendas(nuevas, user?.tenantId);
       return nuevas;
     });
 
     // Sync to Firebase
-    if (user && !user.isGuest) {
-      setFirebaseTienda(tiendaActualizada, user.uid || user.userId);
+    if (user && !user.isGuest && user.tenantId) {
+      setFirebaseTienda(tiendaActualizada, user.tenantId, user.uid);
     }
 
     if (!isOnline) {
@@ -722,7 +724,7 @@ export default function App() {
     // 1. Atomic local state update
     setTiendas((prevTiendas) => {
       const nuevas = prevTiendas.filter(t => t.id !== id);
-      saveTiendas(nuevas);
+      saveTiendas(nuevas, user?.tenantId);
       return nuevas;
     });
 
@@ -746,11 +748,11 @@ export default function App() {
   // Settings operations
   const handleSaveConfig = (nuevaConfig: ConfigGeneral) => {
     setConfig(nuevaConfig);
-    saveConfig(nuevaConfig);
+    saveConfig(nuevaConfig, user?.tenantId);
 
     // Sync to Firebase
-    if (user && !user.isGuest) {
-      updateFirebaseConfig(nuevaConfig, user.uid || user.userId);
+    if (user && !user.isGuest && user.tenantId) {
+      updateFirebaseConfig(nuevaConfig, user.tenantId, user.uid);
     }
 
     if (!isOnline) {
@@ -763,22 +765,22 @@ export default function App() {
 
   const handleSaveTiendas = (nuevasTiendas: Tienda[]) => {
     setTiendas(nuevasTiendas);
-    saveTiendas(nuevasTiendas);
+    saveTiendas(nuevasTiendas, user?.tenantId);
   };
 
   const handleSaveRepartos = (nuevosRepartos: RepartoDia[]) => {
     setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos);
+    saveRepartos(nuevosRepartos, user?.tenantId);
   };
 
   const handleClearHistoryOnly = async () => {
-    limpiarHistorialOperativo();
+    limpiarHistorialOperativo(user?.tenantId);
     setRepartoActual(null);
     setRepartos([]);
 
-    if (user && !user.isGuest) {
+    if (user && !user.isGuest && user.tenantId) {
       try {
-        await clearAllFirebaseRepartos(user.uid || user.userId);
+        await clearAllFirebaseRepartos(user.tenantId, user.uid);
       } catch (err) {
         console.warn('Firebase clear repartos error:', err);
       }
@@ -791,16 +793,16 @@ export default function App() {
   };
 
   const handleClearAllData = async () => {
-    const cleanConfig = limpiarTodoDeFabrica(config?.nombreTortilleria);
+    const cleanConfig = limpiarTodoDeFabrica(user?.tenantId, config?.nombreTortilleria);
     setRepartoActual(null);
-    setRepartoActualId(null);
+    setRepartoActualId(null, user?.tenantId);
     setRepartos([]);
     setTiendas([]);
     setConfig(cleanConfig);
 
-    if (user && !user.isGuest) {
+    if (user && !user.isGuest && user.tenantId) {
       try {
-        await clearAllFirebaseData(user.uid || user.userId, cleanConfig);
+        await clearAllFirebaseData(user.tenantId, user.uid, cleanConfig);
       } catch (err) {
         console.warn('Firebase factory reset error:', err);
       }

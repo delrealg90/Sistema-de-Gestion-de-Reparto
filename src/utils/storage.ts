@@ -9,8 +9,18 @@ const STORAGE_KEYS = {
   TIENDAS: 'tortilla_reparto_tiendas',
   REPARTOS: 'tortilla_reparto_historial',
   CONFIG: 'tortilla_reparto_config',
-  REPARTO_ACTUAL_ID: 'tortilla_reparto_actual_id'
+  REPARTO_ACTUAL_ID: 'tortilla_reparto_actual_id',
+  POS_SALES: 't_control_pos_sales',
+  PRODUCCION_LOG: 't_control_produccion_log',
+  COMPRAS: 't_control_compras',
+  AUDIT_LOGS: 't_control_audit_logs',
+  TIMELINE: 't_control_timeline_events'
 };
+
+export function getScopedKey(key: string, tenantId?: string): string {
+  if (!tenantId || tenantId === 'legacy') return key;
+  return `t_${tenantId}_${key}`;
+}
 
 export const DEFAULT_CONFIG: ConfigGeneral = {
   nombreTortilleria: 'Mi Tortillería',
@@ -35,24 +45,13 @@ export function getLocalDateString(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
-export function initializeStorage() {
+export function initializeStorage(tenantId?: string) {
+  // Legacy purge logic
   const PURGE_KEY = 'reparto_database_v5_clean_ready';
   if (!localStorage.getItem(PURGE_KEY)) {
-    // Preserve logged-in user profile, theme, and registered accounts
     const user = localStorage.getItem('t_control_logged_user');
     const accounts = localStorage.getItem('t_control_accounts');
     const darkMode = localStorage.getItem('reparto_dark_mode');
-    
-    // Clear all test transaction data keys
-    localStorage.removeItem('tortilla_reparto_actual_id');
-    localStorage.removeItem('tortilla_reparto_historial');
-    localStorage.removeItem('t_control_pos_sales');
-    localStorage.removeItem('t_control_produccion_log');
-    localStorage.removeItem('t_control_compras');
-    localStorage.removeItem('t_control_audit_logs');
-    localStorage.removeItem('t_control_timeline_events');
-    
-    // Clear other keys and restore user profile, theme, and accounts
     localStorage.clear();
     if (user) localStorage.setItem('t_control_logged_user', user);
     if (accounts) localStorage.setItem('t_control_accounts', accounts);
@@ -60,53 +59,65 @@ export function initializeStorage() {
     localStorage.setItem(PURGE_KEY, 'true');
   }
 
-  if (!localStorage.getItem(STORAGE_KEYS.CONFIG)) {
-    localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(DEFAULT_CONFIG));
+  const scopedConfigKey = getScopedKey(STORAGE_KEYS.CONFIG, tenantId);
+  const scopedTiendasKey = getScopedKey(STORAGE_KEYS.TIENDAS, tenantId);
+  const scopedRepartosKey = getScopedKey(STORAGE_KEYS.REPARTOS, tenantId);
+
+  if (!localStorage.getItem(scopedConfigKey)) {
+    localStorage.setItem(scopedConfigKey, JSON.stringify(DEFAULT_CONFIG));
   }
-  if (!localStorage.getItem(STORAGE_KEYS.TIENDAS)) {
-    localStorage.setItem(STORAGE_KEYS.TIENDAS, JSON.stringify(DEFAULT_TIENDAS));
+  if (!localStorage.getItem(scopedTiendasKey)) {
+    localStorage.setItem(scopedTiendasKey, JSON.stringify(DEFAULT_TIENDAS));
   }
-  if (!localStorage.getItem(STORAGE_KEYS.REPARTOS)) {
-    localStorage.setItem(STORAGE_KEYS.REPARTOS, JSON.stringify([]));
+  if (!localStorage.getItem(scopedRepartosKey)) {
+    localStorage.setItem(scopedRepartosKey, JSON.stringify([]));
   }
 }
 
-export function getConfig(): ConfigGeneral {
-  initializeStorage();
-  return JSON.parse(localStorage.getItem(STORAGE_KEYS.CONFIG)!) as ConfigGeneral;
+export function getConfig(tenantId?: string): ConfigGeneral {
+  initializeStorage(tenantId);
+  const key = getScopedKey(STORAGE_KEYS.CONFIG, tenantId);
+  return JSON.parse(localStorage.getItem(key)!) as ConfigGeneral;
 }
 
-export function saveConfig(config: ConfigGeneral): void {
-  localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(config));
+export function saveConfig(config: ConfigGeneral, tenantId?: string): void {
+  const key = getScopedKey(STORAGE_KEYS.CONFIG, tenantId);
+  localStorage.setItem(key, JSON.stringify(config));
 }
 
-export function getTiendas(): Tienda[] {
-  initializeStorage();
-  return JSON.parse(localStorage.getItem(STORAGE_KEYS.TIENDAS)!) as Tienda[];
+export function getTiendas(tenantId?: string): Tienda[] {
+  initializeStorage(tenantId);
+  const key = getScopedKey(STORAGE_KEYS.TIENDAS, tenantId);
+  return JSON.parse(localStorage.getItem(key)!) as Tienda[];
 }
 
-export function saveTiendas(tiendas: Tienda[]): void {
-  localStorage.setItem(STORAGE_KEYS.TIENDAS, JSON.stringify(tiendas));
+export function saveTiendas(tiendas: Tienda[], tenantId?: string): void {
+  const key = getScopedKey(STORAGE_KEYS.TIENDAS, tenantId);
+  localStorage.setItem(key, JSON.stringify(tiendas));
 }
 
-export function getRepartos(): RepartoDia[] {
-  initializeStorage();
-  return JSON.parse(localStorage.getItem(STORAGE_KEYS.REPARTOS)!) as RepartoDia[];
+export function getRepartos(tenantId?: string): RepartoDia[] {
+  initializeStorage(tenantId);
+  const key = getScopedKey(STORAGE_KEYS.REPARTOS, tenantId);
+  return JSON.parse(localStorage.getItem(key)!) as RepartoDia[];
 }
 
-export function saveRepartos(repartos: RepartoDia[]): void {
-  localStorage.setItem(STORAGE_KEYS.REPARTOS, JSON.stringify(repartos));
+export function saveRepartos(repartos: RepartoDia[], tenantId?: string): void {
+  const key = getScopedKey(STORAGE_KEYS.REPARTOS, tenantId);
+  localStorage.setItem(key, JSON.stringify(repartos));
 }
 
-export function getRepartoActualId(): string | null {
-  return localStorage.getItem(STORAGE_KEYS.REPARTO_ACTUAL_ID);
+export function getRepartoActualId(tenantId?: string): string | null {
+  const key = getScopedKey(STORAGE_KEYS.REPARTO_ACTUAL_ID, tenantId);
+  return localStorage.getItem(key);
 }
 
-export function setRepartoActualId(id: string | null): void {
+export function setRepartoActualId(id: string | null, tenantId?: string): void {
+  const key = getScopedKey(STORAGE_KEYS.REPARTO_ACTUAL_ID, tenantId);
   if (id === null) {
-    localStorage.removeItem(STORAGE_KEYS.REPARTO_ACTUAL_ID);
+    localStorage.removeItem(key);
   } else {
-    localStorage.setItem(STORAGE_KEYS.REPARTO_ACTUAL_ID, id);
+    localStorage.setItem(key, id);
   }
 }
 
@@ -241,12 +252,13 @@ export function iniciarNuevoReparto(
 }
 
 // Clears all past deliveries, pending route closures, POS caja sales, and operational logs while strictly preserving tiendas, config, and user session
-export function limpiarHistorialOperativo(): void {
+export function limpiarHistorialOperativo(tenantId?: string): void {
   // Clear active and history repartos
-  setRepartoActualId(null);
-  saveRepartos([]);
+  setRepartoActualId(null, tenantId);
+  saveRepartos([], tenantId);
   
   // Clear other operational logs & cajas
+  // Note: These keys could also be scoped in a future sub-phase
   localStorage.removeItem('t_control_pos_sales');
   localStorage.removeItem('t_control_produccion_log');
   localStorage.removeItem('t_control_compras');
@@ -257,16 +269,16 @@ export function limpiarHistorialOperativo(): void {
 }
 
 // Clears absolutely everything: all stores/clients, delivery history, active delivery, POS caja sales, and resets config to clean state
-export function limpiarTodoDeFabrica(nuevoNombreTortilleria?: string): ConfigGeneral {
+export function limpiarTodoDeFabrica(tenantId?: string, nuevoNombreTortilleria?: string): ConfigGeneral {
   const cleanConfig: ConfigGeneral = {
     ...DEFAULT_CONFIG,
     nombreTortilleria: nuevoNombreTortilleria?.trim() || 'Mi Tortillería'
   };
 
-  setRepartoActualId(null);
-  saveRepartos([]);
-  saveTiendas([]);
-  saveConfig(cleanConfig);
+  setRepartoActualId(null, tenantId);
+  saveRepartos([], tenantId);
+  saveTiendas([], tenantId);
+  saveConfig(cleanConfig, tenantId);
 
   // Clear operational modules, cajas & historical registries
   localStorage.removeItem('t_control_pos_sales');

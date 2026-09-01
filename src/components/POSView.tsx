@@ -19,6 +19,7 @@ import {
   Clock
 } from 'lucide-react';
 import { ConfigGeneral, UserAccount } from '../types';
+import { getScopedKey } from '../utils/storage';
 
 interface POSItem {
   id: string;
@@ -63,7 +64,8 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
   ];
 
   useEffect(() => {
-    const saved = localStorage.getItem('t_control_pos_sales');
+    const key = getScopedKey('t_control_pos_sales', user?.tenantId);
+    const saved = localStorage.getItem(key);
     if (saved) {
       setVentasHoy(JSON.parse(saved));
     } else {
@@ -127,7 +129,8 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
 
     const nuevasVentas = [nuevaVenta, ...ventasHoy];
     setVentasHoy(nuevasVentas);
-    localStorage.setItem('t_control_pos_sales', JSON.stringify(nuevasVentas));
+    const key = getScopedKey('t_control_pos_sales', user?.tenantId);
+    localStorage.setItem(key, JSON.stringify(nuevasVentas));
 
     // Reset states
     setCart([]);

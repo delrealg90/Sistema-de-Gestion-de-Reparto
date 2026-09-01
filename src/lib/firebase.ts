@@ -32,6 +32,7 @@ import {
   where
 } from 'firebase/firestore';
 import { Tienda, RepartoDia, ConfigGeneral, UserAccount, Tenant } from '../types';
+import { getScopedKey } from '../utils/storage';
 
 const firebaseConfig = {
   apiKey: "AIzaSyA6bBWBxariNMernRU4jXNOhLfbponQR84",
@@ -126,7 +127,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 }
 
 // Collections definitions
-const CONFIG_DOC_ID = 'general';
+// Note: CONFIG_DOC_ID is now dynamic based on tenantId
 
 /**
  * Firebase sync helpers with automatic offline persistence support.
@@ -134,35 +135,44 @@ const CONFIG_DOC_ID = 'general';
  */
 
 // 1. Sync CONFIG
-export function listenConfig(onUpdate: (config: ConfigGeneral) => void) {
-  const configDocRef = doc(db, 'config', CONFIG_DOC_ID);
+export function listenConfig(tenantId: string, onUpdate: (config: ConfigGeneral) => void) {
+  if (!tenantId) return () => {};
+  const configDocRef = doc(db, 'config', tenantId);
   return onSnapshot(configDocRef, (snapshot) => {
     if (snapshot.exists()) {
       onUpdate(snapshot.data() as ConfigGeneral);
     }
   }, (error) => {
-    console.warn(`Firestore snapshot error for config/${CONFIG_DOC_ID} (offline or pending):`, error);
+    console.warn(`Firestore snapshot error for config/${tenantId} (offline or pending):`, error);
   });
 }
 
-export async function updateFirebaseConfig(config: ConfigGeneral, userId?: string) {
-  const configDocRef = doc(db, 'config', CONFIG_DOC_ID);
+export async function updateFirebaseConfig(config: ConfigGeneral, tenantId: string, userId?: string) {
+  if (!tenantId) throw new Error("tenantId is required to update config");
+  const configDocRef = doc(db, 'config', tenantId);
   const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid || config.userId;
   const payload: ConfigGeneral = {
     ...config,
-    ...(activeUserId ? { userId: activeUserId, updatedBy: activeUserId } : {})
+    userId: activeUserId || 'unknown',
+    updatedBy: activeUserId || 'unknown'
   };
+  // @ts-ignore - injecting tenantId for security rules even if not in type
+  payload.tenantId = tenantId;
+
   try {
     await setDoc(configDocRef, payload, { merge: true });
   } catch (error) {
-    console.warn(`Firestore sync deferred for config/${CONFIG_DOC_ID}:`, error);
+    console.warn(`Firestore sync deferred for config/${tenantId}:`, error);
   }
 }
 
 // 2. Sync TIENDAS
-export function listenTiendas(onUpdate: (tiendas: Tienda[]) => void) {
+export function listenTiendas(tenantId: string, onUpdate: (tiendas: Tienda[]) => void) {
+  if (!tenantId) return () => {};
   const tiendasCollectionRef = collection(db, 'tiendas');
-  return onSnapshot(tiendasCollectionRef, (snapshot) => {
+  const q = query(tiendasCollectionRef, where('tenantId', '==', tenantId));
+
+  return onSnapshot(q, (snapshot) => {
     const tiendasList: Tienda[] = [];
     snapshot.forEach((doc) => {
       tiendasList.push({ id: doc.id, ...doc.data() } as Tienda);
@@ -175,13 +185,16 @@ export function listenTiendas(onUpdate: (tiendas: Tienda[]) => void) {
   });
 }
 
-export async function setFirebaseTienda(tienda: Tienda, userId?: string) {
+export async function setFirebaseTienda(tienda: Tienda, tenantId: string, userId?: string) {
+  if (!tenantId) throw new Error("tenantId is required");
   const tiendaDocRef = doc(db, 'tiendas', tienda.id);
   const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid || tienda.userId;
   const { id, ...data } = tienda;
   const payload = {
     ...data,
-    ...(activeUserId ? { userId: activeUserId, createdBy: activeUserId } : {})
+    tenantId,
+    userId: activeUserId || 'unknown',
+    createdBy: activeUserId || 'unknown'
   };
   try {
     await setDoc(tiendaDocRef, payload, { merge: true });
@@ -200,9 +213,12 @@ export async function deleteFirebaseTienda(id: string) {
 }
 
 // 3. Sync REPARTOS
-export function listenRepartos(onUpdate: (repartos: RepartoDia[]) => void) {
+export function listenRepartos(tenantId: string, onUpdate: (repartos: RepartoDia[]) => void) {
+  if (!tenantId) return () => {};
   const repartosCollectionRef = collection(db, 'repartos');
-  return onSnapshot(repartosCollectionRef, (snapshot) => {
+  const q = query(repartosCollectionRef, where('tenantId', '==', tenantId));
+
+  return onSnapshot(q, (snapshot) => {
     const repartosList: RepartoDia[] = [];
     snapshot.forEach((doc) => {
       repartosList.push({ id: doc.id, ...doc.data() } as RepartoDia);
@@ -215,13 +231,16 @@ export function listenRepartos(onUpdate: (repartos: RepartoDia[]) => void) {
   });
 }
 
-export async function setFirebaseReparto(reparto: RepartoDia, userId?: string) {
+export async function setFirebaseReparto(reparto: RepartoDia, tenantId: string, userId?: string) {
+  if (!tenantId) throw new Error("tenantId is required");
   const repartoDocRef = doc(db, 'repartos', reparto.id);
   const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid || reparto.userId;
   const { id, ...data } = reparto;
   const payload = {
     ...data,
-    ...(activeUserId ? { userId: activeUserId, createdBy: activeUserId } : {})
+    tenantId,
+    userId: activeUserId || 'unknown',
+    createdBy: activeUserId || 'unknown'
   };
   try {
     await setDoc(repartoDocRef, payload, { merge: true });
@@ -239,12 +258,14 @@ export async function deleteFirebaseReparto(id: string) {
   }
 }
 
-export async function clearAllFirebaseRepartos(userId?: string) {
+export async function clearAllFirebaseRepartos(tenantId: string, userId?: string) {
+  if (!tenantId) return;
   try {
     const repartosCol = collection(db, 'repartos');
+    const q = query(repartosCol, where('tenantId', '==', tenantId));
     let repartosSnapshot;
     try {
-      repartosSnapshot = await getDocs(repartosCol);
+      repartosSnapshot = await getDocs(q);
     } catch (err) {
       console.warn('Firestore read repartos error (continuing):', err);
       return;
@@ -254,31 +275,21 @@ export async function clearAllFirebaseRepartos(userId?: string) {
       repartosSnapshot.docs.forEach((d) => {
         batch.delete(d.ref);
       });
-      try {
-        await batch.commit();
-      } catch (err) {
-        console.warn('Firestore batch delete repartos error, attempting individual deletes:', err);
-        // Fallback to individual deletes
-        for (const d of repartosSnapshot.docs) {
-          try {
-            await deleteDoc(d.ref);
-          } catch (e) {
-            console.warn(`Failed to delete reparto ${d.id}:`, e);
-          }
-        }
-      }
+      await batch.commit();
     }
   } catch (error) {
     console.warn('Firestore clear repartos error:', error);
   }
 }
 
-export async function clearAllFirebaseTiendas(userId?: string) {
+export async function clearAllFirebaseTiendas(tenantId: string, userId?: string) {
+  if (!tenantId) return;
   try {
     const tiendasCol = collection(db, 'tiendas');
+    const q = query(tiendasCol, where('tenantId', '==', tenantId));
     let tiendasSnapshot;
     try {
-      tiendasSnapshot = await getDocs(tiendasCol);
+      tiendasSnapshot = await getDocs(q);
     } catch (err) {
       console.warn('Firestore read tiendas error (continuing):', err);
       return;
@@ -288,70 +299,62 @@ export async function clearAllFirebaseTiendas(userId?: string) {
       tiendasSnapshot.docs.forEach((d) => {
         batch.delete(d.ref);
       });
-      try {
-        await batch.commit();
-      } catch (err) {
-        console.warn('Firestore batch delete tiendas error, attempting individual deletes:', err);
-        // Fallback to individual deletes
-        for (const d of tiendasSnapshot.docs) {
-          try {
-            await deleteDoc(d.ref);
-          } catch (e) {
-            console.warn(`Failed to delete tienda ${d.id}:`, e);
-          }
-        }
-      }
+      await batch.commit();
     }
   } catch (error) {
     console.warn('Firestore clear tiendas error:', error);
   }
 }
 
-export async function clearAllFirebaseData(userId?: string, cleanConfig?: ConfigGeneral) {
+export async function clearAllFirebaseData(tenantId: string, userId?: string, cleanConfig?: ConfigGeneral) {
+  if (!tenantId) return;
   try {
-    // 1. Delete all tiendas
-    await clearAllFirebaseTiendas(userId);
+    // 1. Delete all tiendas for THIS tenant
+    await clearAllFirebaseTiendas(tenantId, userId);
     
-    // 2. Delete all repartos
-    await clearAllFirebaseRepartos(userId);
+    // 2. Delete all repartos for THIS tenant
+    await clearAllFirebaseRepartos(tenantId, userId);
 
-    // 3. Reset config in Firestore to clean defaults
+    // 3. Reset config in Firestore for THIS tenant
     if (cleanConfig) {
-      await updateFirebaseConfig(cleanConfig, userId);
+      await updateFirebaseConfig(cleanConfig, tenantId, userId);
     }
   } catch (error) {
     console.warn('Firestore clear all data error:', error);
   }
 }
 
-// Initial Sync / Seed function if database is completely empty
+// Initial Sync / Seed function if database is completely empty for this tenant
 export async function seedDatabaseIfEmpty(
   localConfig: ConfigGeneral, 
   localTiendas: Tienda[], 
   localRepartos: RepartoDia[],
+  tenantId: string,
   userId?: string
 ) {
+  if (!tenantId) return;
   const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid;
   try {
-    // Check if config exists
-    const configDocRef = doc(db, 'config', CONFIG_DOC_ID);
+    // Check if config exists for this tenant
+    const configDocRef = doc(db, 'config', tenantId);
     let configDocSnapshot;
     try {
       configDocSnapshot = await getDoc(configDocRef);
     } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `config/${CONFIG_DOC_ID}`);
+      handleFirestoreError(err, OperationType.GET, `config/${tenantId}`);
     }
     
     if (configDocSnapshot && !configDocSnapshot.exists()) {
       // Seed initial config
-      await updateFirebaseConfig(localConfig, activeUserId);
+      await updateFirebaseConfig(localConfig, tenantId, activeUserId);
     }
 
-    // Check if tiendas exist
+    // Check if tiendas exist for this tenant
     const tiendasCollection = collection(db, 'tiendas');
+    const qTiendas = query(tiendasCollection, where('tenantId', '==', tenantId));
     let tiendasSnapshot;
     try {
-      tiendasSnapshot = await getDocs(tiendasCollection);
+      tiendasSnapshot = await getDocs(qTiendas);
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'tiendas');
     }
@@ -363,21 +366,20 @@ export async function seedDatabaseIfEmpty(
         const { id, ...data } = tienda;
         batch.set(docRef, {
           ...data,
-          ...(activeUserId ? { userId: activeUserId, createdBy: activeUserId } : {})
+          tenantId,
+          userId: activeUserId || 'unknown',
+          createdBy: activeUserId || 'unknown'
         });
       });
-      try {
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'tiendas/batch');
-      }
+      await batch.commit();
     }
 
-    // Check if repartos exist
+    // Check if repartos exist for this tenant
     const repartosCollection = collection(db, 'repartos');
+    const qRepartos = query(repartosCollection, where('tenantId', '==', tenantId));
     let repartosSnapshot;
     try {
-      repartosSnapshot = await getDocs(repartosCollection);
+      repartosSnapshot = await getDocs(qRepartos);
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'repartos');
     }
@@ -388,14 +390,12 @@ export async function seedDatabaseIfEmpty(
         const { id, ...data } = reparto;
         batch.set(docRef, {
           ...data,
-          ...(activeUserId ? { userId: activeUserId, createdBy: activeUserId } : {})
+          tenantId,
+          userId: activeUserId || 'unknown',
+          createdBy: activeUserId || 'unknown'
         });
       });
-      try {
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'repartos/batch');
-      }
+      await batch.commit();
     }
   } catch (error) {
     console.warn("Seeding database check bypassed or offline:", error);
@@ -414,14 +414,16 @@ export interface SyncIntegrityResult {
 }
 
 /**
- * Force synchronization and verify data integrity between local storage and Firebase Firestore
+ * Force synchronization and verify data integrity between local storage and Firebase Firestore for a specific tenant
  */
 export async function forceSyncDatabase(
   localConfig: ConfigGeneral,
   localTiendas: Tienda[],
   localRepartos: RepartoDia[],
+  tenantId: string,
   userId?: string
 ): Promise<SyncIntegrityResult> {
+  if (!tenantId) throw new Error("tenantId is required for sync");
   const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid;
   const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -443,14 +445,15 @@ export async function forceSyncDatabase(
 
     // 1. Sync Config
     try {
-      await updateFirebaseConfig(localConfig, activeUserId);
+      await updateFirebaseConfig(localConfig, tenantId, activeUserId);
     } catch (e) {
       console.warn('Sync config warning:', e);
     }
 
-    // 2. Sync Tiendas: Push all local tiendas ensuring every store exists in Firestore
+    // 2. Sync Tiendas: Push all local tiendas ensuring every store exists in Firestore for THIS tenant
     const tiendasCol = collection(db, 'tiendas');
-    const tiendasSnapshot = await getDocs(tiendasCol);
+    const qTiendas = query(tiendasCol, where('tenantId', '==', tenantId));
+    const tiendasSnapshot = await getDocs(qTiendas);
     const remoteTiendaIds = new Set(tiendasSnapshot.docs.map(d => d.id));
 
     const batchTiendas = writeBatch(db);
@@ -461,7 +464,9 @@ export async function forceSyncDatabase(
       const { id, ...data } = tienda;
       batchTiendas.set(docRef, {
         ...data,
-        ...(activeUserId ? { userId: activeUserId, updatedBy: activeUserId } : {})
+        tenantId,
+        userId: activeUserId || 'unknown',
+        updatedBy: activeUserId || 'unknown'
       }, { merge: true });
       tiendasBatchCount++;
       if (!remoteTiendaIds.has(tienda.id)) {
@@ -473,9 +478,10 @@ export async function forceSyncDatabase(
       await batchTiendas.commit();
     }
 
-    // 3. Sync Repartos: Push all local repartos
+    // 3. Sync Repartos: Push all local repartos for THIS tenant
     const repartosCol = collection(db, 'repartos');
-    const repartosSnapshot = await getDocs(repartosCol);
+    const qRepartos = query(repartosCol, where('tenantId', '==', tenantId));
+    const repartosSnapshot = await getDocs(qRepartos);
     const remoteRepartoIds = new Set(repartosSnapshot.docs.map(d => d.id));
 
     const batchRepartos = writeBatch(db);
@@ -486,7 +492,9 @@ export async function forceSyncDatabase(
       const { id, ...data } = reparto;
       batchRepartos.set(docRef, {
         ...data,
-        ...(activeUserId ? { userId: activeUserId, updatedBy: activeUserId } : {})
+        tenantId,
+        userId: activeUserId || 'unknown',
+        updatedBy: activeUserId || 'unknown'
       }, { merge: true });
       repartosBatchCount++;
       if (!remoteRepartoIds.has(reparto.id)) {
@@ -498,8 +506,9 @@ export async function forceSyncDatabase(
       await batchRepartos.commit();
     }
 
-    // 4. Update sync timestamp in localStorage
-    localStorage.setItem('t_control_last_forced_sync', new Date().toISOString());
+    // 4. Update sync timestamp in localStorage (scoped to tenant)
+    const syncKey = getScopedKey('t_control_last_forced_sync', tenantId);
+    localStorage.setItem(syncKey, new Date().toISOString());
 
     const message = pendingChangesCount > 0
       ? `Integridad verificada con éxito: Se subieron ${pendingChangesCount} registros pendientes (${localTiendas.length} clientes y ${localRepartos.length} repartos sincronizados).`

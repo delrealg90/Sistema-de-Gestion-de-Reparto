@@ -50,7 +50,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getAppShareUrl, getWhatsAppShareText } from '../utils/share';
-import { getTiendas, getRepartos } from '../utils/storage';
+import { getTiendas, getRepartos, getConfig, saveTiendas, saveRepartos, saveConfig } from '../utils/storage';
 import { performDeepIntegrityCheck, reconcileIntegrityDifferences } from '../utils/integrity';
 import { 
   checkBiometryAvailability, 
@@ -458,11 +458,15 @@ export default function SettingsPanel({
 
   // Deep integrity verification against Firestore document hashes
   const handleRunIntegrityCheck = async () => {
+    if (!user?.tenantId) {
+      showFeedback('No se pudo identificar el tenant para la auditoría.', 'error');
+      return;
+    }
     try {
       setIsCheckingIntegrity(true);
-      const currentTiendas = tiendas && tiendas.length > 0 ? tiendas : getTiendas();
-      const currentRepartos = repartos && repartos.length > 0 ? repartos : getRepartos();
-      const report = await performDeepIntegrityCheck(config, currentTiendas, currentRepartos);
+      const currentTiendas = tiendas && tiendas.length > 0 ? tiendas : getTiendas(user.tenantId);
+      const currentRepartos = repartos && repartos.length > 0 ? repartos : getRepartos(user.tenantId);
+      const report = await performDeepIntegrityCheck(config, currentTiendas, currentRepartos, user.tenantId);
       setIntegrityReport(report);
       if (report.status === 'OFFLINE') {
         showFeedback(report.message, 'error');
@@ -480,14 +484,19 @@ export default function SettingsPanel({
   };
 
   const handleReconcileIntegrity = async () => {
+    if (!user?.tenantId) {
+      showFeedback('No se pudo identificar el tenant para la reconciliación.', 'error');
+      return;
+    }
     try {
       setIsReconciling(true);
-      const currentTiendas = tiendas && tiendas.length > 0 ? tiendas : getTiendas();
-      const currentRepartos = repartos && repartos.length > 0 ? repartos : getRepartos();
+      const currentTiendas = tiendas && tiendas.length > 0 ? tiendas : getTiendas(user.tenantId);
+      const currentRepartos = repartos && repartos.length > 0 ? repartos : getRepartos(user.tenantId);
       const result = await reconcileIntegrityDifferences(
         config,
         currentTiendas,
         currentRepartos,
+        user.tenantId,
         onSaveTiendas,
         onSaveRepartos,
         onSaveConfig
@@ -495,9 +504,9 @@ export default function SettingsPanel({
       if (result.success) {
         showFeedback(result.message);
         // Refresh check immediately
-        const freshTiendas = tiendas && tiendas.length > 0 ? tiendas : getTiendas();
-        const freshRepartos = repartos && repartos.length > 0 ? repartos : getRepartos();
-        const updatedReport = await performDeepIntegrityCheck(config, freshTiendas, freshRepartos);
+        const freshTiendas = tiendas && tiendas.length > 0 ? tiendas : getTiendas(user.tenantId);
+        const freshRepartos = repartos && repartos.length > 0 ? repartos : getRepartos(user.tenantId);
+        const updatedReport = await performDeepIntegrityCheck(config, freshTiendas, freshRepartos, user.tenantId);
         setIntegrityReport(updatedReport);
       } else {
         showFeedback(result.message, 'error');
@@ -512,10 +521,11 @@ export default function SettingsPanel({
 
   // Backup actions
   const exportarRespaldo = () => {
+    const activeTenantId = user?.tenantId;
     const data: Record<string, string | null> = {
-      tiendas: localStorage.getItem('tortilla_reparto_tiendas'),
-      repartos: localStorage.getItem('tortilla_reparto_historial'),
-      config: localStorage.getItem('tortilla_reparto_config')
+      tiendas: JSON.stringify(getTiendas(activeTenantId)),
+      repartos: JSON.stringify(getRepartos(activeTenantId)),
+      config: JSON.stringify(getConfig(activeTenantId))
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -529,15 +539,16 @@ export default function SettingsPanel({
   const importarRespaldo = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const activeTenantId = user?.tenantId;
 
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
         const parsed = JSON.parse(event.target?.result as string);
         if (parsed.tiendas && parsed.config) {
-          localStorage.setItem('tortilla_reparto_tiendas', parsed.tiendas);
-          localStorage.setItem('tortilla_reparto_historial', parsed.repartos || '[]');
-          localStorage.setItem('tortilla_reparto_config', parsed.config);
+          saveTiendas(JSON.parse(parsed.tiendas), activeTenantId);
+          saveRepartos(JSON.parse(parsed.repartos || '[]'), activeTenantId);
+          saveConfig(JSON.parse(parsed.config), activeTenantId);
           showFeedback('¡Copia de seguridad restaurada! Actualizando...');
           setTimeout(() => {
             window.location.reload();

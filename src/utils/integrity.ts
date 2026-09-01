@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { doc, getDoc, collection, getDocs, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, collection, getDocs, writeBatch, query, where } from 'firebase/firestore';
 import { db, getFirebaseAuth } from '../lib/firebase';
 import { Tienda, RepartoDia, ConfigGeneral, DeepIntegrityReport, EntityMismatchDetail } from '../types';
 
@@ -112,8 +112,10 @@ function findDifferences(localObj: any, remoteObj: any): string {
 export async function performDeepIntegrityCheck(
   localConfig: ConfigGeneral,
   localTiendas: Tienda[],
-  localRepartos: RepartoDia[]
+  localRepartos: RepartoDia[],
+  tenantId: string
 ): Promise<DeepIntegrityReport> {
+  if (!tenantId) throw new Error("tenantId is required for integrity check");
   const startTime = Date.now();
   const checkedAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
@@ -174,7 +176,7 @@ export async function performDeepIntegrityCheck(
     let configDetail: EntityMismatchDetail | undefined;
 
     try {
-      const configDocRef = doc(db, 'config', 'general');
+      const configDocRef = doc(db, 'config', tenantId);
       const configSnap = await getDoc(configDocRef);
       if (configSnap.exists()) {
         const remoteConfigData = configSnap.data() as ConfigGeneral;
@@ -212,7 +214,8 @@ export async function performDeepIntegrityCheck(
     // ==========================================
     // B. VERIFY TIENDAS / CLIENTS INTEGRITY
     // ==========================================
-    const tiendasSnapshot = await getDocs(collection(db, 'tiendas'));
+    const qTiendas = query(collection(db, 'tiendas'), where('tenantId', '==', tenantId));
+    const tiendasSnapshot = await getDocs(qTiendas);
     const remoteTiendasMap = new Map<string, { data: Tienda; hash: string }>();
 
     for (const d of tiendasSnapshot.docs) {
@@ -284,7 +287,8 @@ export async function performDeepIntegrityCheck(
     // ==========================================
     // C. VERIFY REPARTOS / HISTORIAL INTEGRITY
     // ==========================================
-    const repartosSnapshot = await getDocs(collection(db, 'repartos'));
+    const qRepartos = query(collection(db, 'repartos'), where('tenantId', '==', tenantId));
+    const repartosSnapshot = await getDocs(qRepartos);
     const remoteRepartosMap = new Map<string, { data: RepartoDia; hash: string }>();
 
     for (const d of repartosSnapshot.docs) {
@@ -443,39 +447,48 @@ export async function reconcileIntegrityDifferences(
   localConfig: ConfigGeneral,
   localTiendas: Tienda[],
   localRepartos: RepartoDia[],
+  tenantId: string,
   onSaveLocalTiendas?: (t: Tienda[]) => void,
   onSaveLocalRepartos?: (r: RepartoDia[]) => void,
   onSaveLocalConfig?: (c: ConfigGeneral) => void
 ): Promise<{ success: boolean; message: string; resolvedCount: number }> {
+  if (!tenantId) throw new Error("tenantId is required for reconciliation");
   try {
     const activeUserId = getFirebaseAuth()?.currentUser?.uid;
     let resolvedCount = 0;
 
     // 1. Sync & Push Config
-    const configDocRef = doc(db, 'config', 'general');
+    const configDocRef = doc(db, 'config', tenantId);
     await writeBatch(db); // test batch availability
     const batch = writeBatch(db);
 
-    batch.set(configDocRef, {
+    const configPayload = {
       ...localConfig,
-      ...(activeUserId ? { userId: activeUserId, updatedBy: activeUserId } : {})
-    }, { merge: true });
+      tenantId,
+      userId: activeUserId || 'unknown',
+      updatedBy: activeUserId || 'unknown'
+    };
+
+    batch.set(configDocRef, configPayload, { merge: true });
     resolvedCount++;
 
-    // 2. Fetch and merge Tiendas
-    const tiendasSnapshot = await getDocs(collection(db, 'tiendas'));
+    // 2. Fetch and merge Tiendas for THIS tenant
+    const qTiendas = query(collection(db, 'tiendas'), where('tenantId', '==', tenantId));
+    const tiendasSnapshot = await getDocs(qTiendas);
     const remoteTiendasMap = new Map<string, Tienda>();
     tiendasSnapshot.docs.forEach(d => {
       remoteTiendasMap.set(d.id, { id: d.id, ...d.data() } as Tienda);
     });
 
-    // Push all local tiendas to Firestore
+    // Push all local tiendas to Firestore ensuring tenantId
     localTiendas.forEach(t => {
       const docRef = doc(db, 'tiendas', t.id);
       const { id, ...data } = t;
       batch.set(docRef, {
         ...data,
-        ...(activeUserId ? { userId: activeUserId, updatedBy: activeUserId } : {})
+        tenantId,
+        userId: activeUserId || 'unknown',
+        updatedBy: activeUserId || 'unknown'
       }, { merge: true });
       resolvedCount++;
     });
@@ -494,20 +507,23 @@ export async function reconcileIntegrityDifferences(
       onSaveLocalTiendas(mergedTiendas);
     }
 
-    // 3. Fetch and merge Repartos
-    const repartosSnapshot = await getDocs(collection(db, 'repartos'));
+    // 3. Fetch and merge Repartos for THIS tenant
+    const qRepartos = query(collection(db, 'repartos'), where('tenantId', '==', tenantId));
+    const repartosSnapshot = await getDocs(qRepartos);
     const remoteRepartosMap = new Map<string, RepartoDia>();
     repartosSnapshot.docs.forEach(d => {
       remoteRepartosMap.set(d.id, { id: d.id, ...d.data() } as RepartoDia);
     });
 
-    // Push local repartos to Firestore
+    // Push local repartos to Firestore ensuring tenantId
     localRepartos.forEach(r => {
       const docRef = doc(db, 'repartos', r.id);
       const { id, ...data } = r;
       batch.set(docRef, {
         ...data,
-        ...(activeUserId ? { userId: activeUserId, updatedBy: activeUserId } : {})
+        tenantId,
+        userId: activeUserId || 'unknown',
+        updatedBy: activeUserId || 'unknown'
       }, { merge: true });
       resolvedCount++;
     });

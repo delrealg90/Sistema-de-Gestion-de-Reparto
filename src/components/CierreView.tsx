@@ -36,7 +36,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { RepartoDia, ConfigGeneral, UserAccount, FilaReparto } from '../types';
-import { calcularTotalesFila, calcularTotalesDia } from '../utils/storage';
+import { calcularTotalesFila, calcularTotalesDia, getScopedKey } from '../utils/storage';
 
 interface CierreViewProps {
   repartoActual: RepartoDia | null;
@@ -357,8 +357,11 @@ export default function CierreView({
     };
 
     // Update the local storage of audit logs and timeline events
-    const auditLogs = JSON.parse(localStorage.getItem('t_control_audit_logs') || '[]');
-    const timeline = JSON.parse(localStorage.getItem('t_control_timeline_events') || '[]');
+    const auditKey = getScopedKey('t_control_audit_logs', user?.tenantId);
+    const timelineKey = getScopedKey('t_control_timeline_events', user?.tenantId);
+
+    const auditLogs = JSON.parse(localStorage.getItem(auditKey) || '[]');
+    const timeline = JSON.parse(localStorage.getItem(timelineKey) || '[]');
 
     const newAuditLog = {
       id: 'audit-' + Date.now(),
@@ -379,8 +382,8 @@ export default function CierreView({
       detalles: `Entregado $${actualCash.toFixed(2)} en efectivo. Ventas: $${summaryMetrics.totalVentas.toFixed(2)}. Kgs: ${summaryMetrics.totalKgTortilla} kg.`
     };
 
-    localStorage.setItem('t_control_audit_logs', JSON.stringify([newAuditLog, ...auditLogs]));
-    localStorage.setItem('t_control_timeline_events', JSON.stringify([newTimelineEvent, ...timeline]));
+    localStorage.setItem(auditKey, JSON.stringify([newAuditLog, ...auditLogs]));
+    localStorage.setItem(timelineKey, JSON.stringify([newTimelineEvent, ...timeline]));
 
     // Construct final updated object
     const finalUpdatedReparto: RepartoDia = {
