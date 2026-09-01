@@ -10,6 +10,7 @@ export interface Tienda {
   precioBase: number; // Precio por kg específico de esta tienda (ej. $22.00)
   precioMasa?: number; // Precio por kg de masa específico de esta tienda (ej. $18.00)
   precioFrijol?: number; // Precio base de frijol específico de esta tienda (ej. $18.00)
+  productosHabituales?: string[]; // Productos que recibe esta tienda (ej: ['tortilla', 'frijol'] o ['tortilla', 'masa'])
   notas: string;
   activo: boolean;
   userId?: string;
@@ -22,6 +23,7 @@ export interface FilaReparto {
   precioBaseHistorico: number; // Guardar el precio de tortilla que tenía en ese momento
   precioMasaHistorico?: number; // Guardar el precio de masa que tenía en ese momento
   precioFrijolHistorico?: number; // Guardar el precio de frijol que tenía en ese momento
+  productosActivos?: string[]; // Productos activos en la vista para esta tienda
   kgManana: number;
   kgTarde: number;
   kgMasa?: number; // Kg de masa entregados/vendidos
@@ -91,4 +93,60 @@ export interface UserAccount {
   lastLoginAt?: string;
   createdAt?: string;
 }
+
+export type IntegrityStatus = 'MATCH' | 'HASH_MISMATCH' | 'MISSING_IN_FIRESTORE' | 'MISSING_IN_LOCAL';
+
+export interface EntityMismatchDetail {
+  id: string;
+  name: string;
+  type: 'tienda' | 'reparto' | 'config' | 'usuario';
+  status: IntegrityStatus;
+  localHash?: string;
+  remoteHash?: string;
+  differenceSummary?: string;
+}
+
+export interface DeepIntegrityReport {
+  status: 'INTEGRO' | 'MISMATCH_DETECTED' | 'OFFLINE' | 'ERROR';
+  checkedAt: string;
+  durationMs: number;
+  summary: {
+    totalEntitiesChecked: number;
+    matchedCount: number;
+    mismatchCount: number;
+    missingInFirestoreCount: number;
+    missingInLocalCount: number;
+  };
+  categories: {
+    tiendas: {
+      localCount: number;
+      remoteCount: number;
+      matched: number;
+      mismatched: number;
+      missingInFirestore: number;
+      missingInLocal: number;
+      details: EntityMismatchDetail[];
+    };
+    repartos: {
+      localCount: number;
+      remoteCount: number;
+      matched: number;
+      mismatched: number;
+      missingInFirestore: number;
+      missingInLocal: number;
+      details: EntityMismatchDetail[];
+    };
+    config: {
+      matched: boolean;
+      localHash: string;
+      remoteHash: string;
+      status: IntegrityStatus;
+      details?: EntityMismatchDetail;
+    };
+  };
+  mismatches: EntityMismatchDetail[];
+  hasMismatches: boolean;
+  message: string;
+}
+
 

@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { ConfigGeneral, UserAccount } from '../types';
+import { ConfigGeneral, UserAccount, Tienda, RepartoDia, DeepIntegrityReport, EntityMismatchDetail } from '../types';
 import { 
   Building2,
   DollarSign, 
@@ -40,10 +40,18 @@ import {
   Info,
   Fingerprint,
   ScanFace,
-  KeyRound
+  KeyRound,
+  Binary,
+  ShieldAlert,
+  SearchCheck,
+  CheckCircle2,
+  HardDrive,
+  FileCheck2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getAppShareUrl, getWhatsAppShareText } from '../utils/share';
+import { getTiendas, getRepartos } from '../utils/storage';
+import { performDeepIntegrityCheck, reconcileIntegrityDifferences } from '../utils/integrity';
 import { 
   checkBiometryAvailability, 
   isBiometricUnlockEnabled, 
@@ -54,7 +62,11 @@ import {
 
 interface SettingsPanelProps {
   config: ConfigGeneral;
+  tiendas?: Tienda[];
+  repartos?: RepartoDia[];
   onSaveConfig: (config: ConfigGeneral) => void;
+  onSaveTiendas?: (tiendas: Tienda[]) => void;
+  onSaveRepartos?: (repartos: RepartoDia[]) => void;
   onClearAllData: () => Promise<void> | void;
   onClearHistoryOnly?: () => Promise<void> | void;
   onLogout?: () => void;
@@ -70,7 +82,11 @@ type SettingsSection = 'general' | 'datos' | 'movil' | 'cuenta';
 
 export default function SettingsPanel({
   config,
+  tiendas,
+  repartos,
   onSaveConfig,
+  onSaveTiendas,
+  onSaveRepartos,
   onClearAllData,
   onClearHistoryOnly,
   onLogout,
@@ -81,6 +97,12 @@ export default function SettingsPanel({
   onOpenInstallModal
 }: SettingsPanelProps) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('general');
+
+  // Deep integrity state
+  const [integrityReport, setIntegrityReport] = useState<DeepIntegrityReport | null>(null);
+  const [isCheckingIntegrity, setIsCheckingIntegrity] = useState<boolean>(false);
+  const [showIntegrityDetails, setShowIntegrityDetails] = useState<boolean>(false);
+  const [isReconciling, setIsReconciling] = useState<boolean>(false);
 
   // Business & Pricing state
   const [nombreTortilleria, setNombreTortilleria] = useState(config.nombreTortilleria);
@@ -432,6 +454,60 @@ export default function SettingsPanel({
         setSyncStatus('IDLE');
       }, 3000);
     }, 1800);
+  };
+
+  // Deep integrity verification against Firestore document hashes
+  const handleRunIntegrityCheck = async () => {
+    try {
+      setIsCheckingIntegrity(true);
+      const currentTiendas = tiendas && tiendas.length > 0 ? tiendas : getTiendas();
+      const currentRepartos = repartos && repartos.length > 0 ? repartos : getRepartos();
+      const report = await performDeepIntegrityCheck(config, currentTiendas, currentRepartos);
+      setIntegrityReport(report);
+      if (report.status === 'OFFLINE') {
+        showFeedback(report.message, 'error');
+      } else if (report.hasMismatches) {
+        showFeedback(`¡Atención! Se detectaron ${report.mismatches.length} discrepancias con Firestore.`, 'error');
+      } else {
+        showFeedback('¡Integridad 100% Verificada! Todos los hashes coinciden con Firestore.');
+      }
+    } catch (e: any) {
+      console.error('Error during deep integrity check:', e);
+      showFeedback('Fallo al ejecutar la verificación profunda de integridad.', 'error');
+    } finally {
+      setIsCheckingIntegrity(false);
+    }
+  };
+
+  const handleReconcileIntegrity = async () => {
+    try {
+      setIsReconciling(true);
+      const currentTiendas = tiendas && tiendas.length > 0 ? tiendas : getTiendas();
+      const currentRepartos = repartos && repartos.length > 0 ? repartos : getRepartos();
+      const result = await reconcileIntegrityDifferences(
+        config,
+        currentTiendas,
+        currentRepartos,
+        onSaveTiendas,
+        onSaveRepartos,
+        onSaveConfig
+      );
+      if (result.success) {
+        showFeedback(result.message);
+        // Refresh check immediately
+        const freshTiendas = tiendas && tiendas.length > 0 ? tiendas : getTiendas();
+        const freshRepartos = repartos && repartos.length > 0 ? repartos : getRepartos();
+        const updatedReport = await performDeepIntegrityCheck(config, freshTiendas, freshRepartos);
+        setIntegrityReport(updatedReport);
+      } else {
+        showFeedback(result.message, 'error');
+      }
+    } catch (e: any) {
+      console.error('Error during reconciliation:', e);
+      showFeedback('Error al reconciliar diferencias de integridad.', 'error');
+    } finally {
+      setIsReconciling(false);
+    }
   };
 
   // Backup actions
@@ -985,6 +1061,178 @@ export default function SettingsPanel({
                   </label>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* AUDITORÍA E INTEGRIDAD PROFUNDA (LOCALSTORAGE VS FIRESTORE DOCUMENT HASHES) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-100 dark:border-slate-800 gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 rounded-xl">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Auditoría e Integridad Profunda de Datos
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Comprobación criptográfica hash a hash entre LocalStorage y Firestore.
+                  </p>
+                </div>
+              </div>
+              <span className={`text-[10px] px-2.5 py-1 rounded-full font-bold self-start sm:self-center flex items-center gap-1.5 ${
+                !integrityReport 
+                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400' 
+                  : integrityReport.hasMismatches 
+                    ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50' 
+                    : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50'
+              }`}>
+                <Binary className="w-3.5 h-3.5" />
+                <span>
+                  {!integrityReport 
+                    ? 'Pendiente de Análisis' 
+                    : integrityReport.hasMismatches 
+                      ? `⚠️ ${integrityReport.mismatches.length} Divergencia(s)` 
+                      : '✓ 100% Íntegro'}
+                </span>
+              </span>
+            </div>
+
+            {/* Main Action & Info */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-100 dark:border-slate-800 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                      Verificación Criptográfica LocalStorage vs Firestore
+                    </span>
+                    {integrityReport && (
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {integrityReport.checkedAt} ({integrityReport.durationMs}ms)
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Compara todos los clientes, hojas de reparto y configuraciones calculando hashes determinísticos de cada registro.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isCheckingIntegrity || isReconciling}
+                    onClick={handleRunIntegrityCheck}
+                    className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold py-2.5 px-5 rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs active:scale-95 transition-all min-h-[44px]"
+                  >
+                    <SearchCheck className={`w-4 h-4 ${isCheckingIntegrity ? 'animate-spin' : ''}`} />
+                    <span>{isCheckingIntegrity ? 'Calculando Hashes...' : 'Verificar Integridad'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Status Report */}
+              {integrityReport && (
+                <div className="space-y-3 pt-2">
+                  {integrityReport.hasMismatches ? (
+                    <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-rose-900 dark:text-rose-200">
+                      <div className="flex items-start gap-2.5">
+                        <ShieldAlert className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="font-extrabold text-sm block">¡Discrepancia de Sincronización Detectada!</span>
+                          <span className="text-rose-700 dark:text-rose-300/90 text-[11px] leading-relaxed block">
+                            {integrityReport.message}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                        <button
+                          type="button"
+                          onClick={() => setShowIntegrityDetails(true)}
+                          className="bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800 font-bold px-3 py-2 rounded-lg text-xs hover:bg-rose-100/50 cursor-pointer min-h-[40px]"
+                        >
+                          Ver {integrityReport.mismatches.length} Divergencias
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isReconciling}
+                          onClick={handleReconcileIntegrity}
+                          className="bg-rose-600 hover:bg-rose-700 text-white font-bold px-3.5 py-2 rounded-lg text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 disabled:opacity-50 min-h-[40px]"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isReconciling ? 'animate-spin' : ''}`} />
+                          <span>{isReconciling ? 'Reconciliando...' : 'Reconciliar y Sincronizar'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 flex items-center gap-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <div>
+                        <span className="font-extrabold text-sm block">¡Integridad 100% Verificada!</span>
+                        <span className="text-emerald-700 dark:text-emerald-300/90 text-[11px]">
+                          {integrityReport.message}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3 Categories Breakdown Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                        <span>Clientes / Tiendas</span>
+                        <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                          integrityReport.categories.tiendas.mismatched === 0 && integrityReport.categories.tiendas.missingInFirestore === 0
+                            ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50'
+                            : 'bg-rose-50 text-rose-600 dark:bg-rose-950/50'
+                        }`}>
+                          {integrityReport.categories.tiendas.matched} / {integrityReport.categories.tiendas.localCount}
+                        </span>
+                      </div>
+                      <div className="text-xs font-mono font-bold text-slate-800 dark:text-slate-200">
+                        {integrityReport.categories.tiendas.mismatched === 0 && integrityReport.categories.tiendas.missingInFirestore === 0
+                          ? '✓ Hashes 100% Idénticos'
+                          : `⚠️ ${integrityReport.categories.tiendas.mismatched + integrityReport.categories.tiendas.missingInFirestore} con diferencias`}
+                      </div>
+                    </div>
+
+                    <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                        <span>Hojas de Reparto</span>
+                        <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                          integrityReport.categories.repartos.mismatched === 0 && integrityReport.categories.repartos.missingInFirestore === 0
+                            ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50'
+                            : 'bg-rose-50 text-rose-600 dark:bg-rose-950/50'
+                        }`}>
+                          {integrityReport.categories.repartos.matched} / {integrityReport.categories.repartos.localCount}
+                        </span>
+                      </div>
+                      <div className="text-xs font-mono font-bold text-slate-800 dark:text-slate-200">
+                        {integrityReport.categories.repartos.mismatched === 0 && integrityReport.categories.repartos.missingInFirestore === 0
+                          ? '✓ Hashes 100% Idénticos'
+                          : `⚠️ ${integrityReport.categories.repartos.mismatched + integrityReport.categories.repartos.missingInFirestore} con diferencias`}
+                      </div>
+                    </div>
+
+                    <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                        <span>Configuración Global</span>
+                        <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                          integrityReport.categories.config.matched
+                            ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50'
+                            : 'bg-rose-50 text-rose-600 dark:bg-rose-950/50'
+                        }`}>
+                          {integrityReport.categories.config.matched ? 'Coincide' : 'Divergencia'}
+                        </span>
+                      </div>
+                      <div className="text-xs font-mono font-bold text-slate-800 dark:text-slate-200 truncate">
+                        {integrityReport.categories.config.matched
+                          ? `✓ Hash #${integrityReport.categories.config.localHash.slice(0, 8)}`
+                          : '⚠️ Hashes no coinciden'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1822,6 +2070,120 @@ export default function SettingsPanel({
                     Cancelar
                   </button>
                 </div>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL: DETAILED INTEGRITY MISMATCHES BREAKDOWN */}
+      <AnimatePresence>
+        {showIntegrityDetails && integrityReport && (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="absolute inset-0" onClick={() => setShowIntegrityDetails(false)} />
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0, y: 10 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
+              exit={{ scale: 0.95, opacity: 0, y: 10 }}
+              className="relative z-10 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 max-w-2xl w-full max-h-[90vh] flex flex-col space-y-4 shadow-2xl overflow-hidden"
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 rounded-xl">
+                    <ShieldAlert className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-slate-900 dark:text-white text-base">
+                      Auditoría Detallada de Discrepancias
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {integrityReport.mismatches.length} diferencia(s) entre LocalStorage y Firestore
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowIntegrityDetails(false)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-lg cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Scrollable list */}
+              <div className="overflow-y-auto space-y-3 pr-1 flex-1">
+                {integrityReport.mismatches.map((item, idx) => (
+                  <div
+                    key={`${item.type}-${item.id}-${idx}`}
+                    className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-md">
+                          {item.type}
+                        </span>
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                          {item.name}
+                        </h4>
+                      </div>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        item.status === 'HASH_MISMATCH'
+                          ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                          : item.status === 'MISSING_IN_FIRESTORE'
+                            ? 'bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                            : 'bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                      }`}>
+                        {item.status === 'HASH_MISMATCH' && 'Divergencia de Hashes'}
+                        {item.status === 'MISSING_IN_FIRESTORE' && 'Pendiente de Subir (Solo Local)'}
+                        {item.status === 'MISSING_IN_LOCAL' && 'Solo en Firestore (Falta Local)'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px] font-mono bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-slate-100 dark:border-slate-800">
+                      <div>
+                        <span className="text-slate-400 block text-[10px] uppercase font-sans">Hash Local</span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                          {item.localHash ? `#${item.localHash}` : '— (No existe)'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 block text-[10px] uppercase font-sans">Hash Firestore</span>
+                        <span className="text-blue-600 dark:text-blue-400 font-bold">
+                          {item.remoteHash ? `#${item.remoteHash}` : '— (No existe)'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {item.differenceSummary && (
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 bg-amber-50/50 dark:bg-amber-950/20 p-2 rounded-lg border border-amber-200/50 dark:border-amber-900/30">
+                        <strong className="text-amber-900 dark:text-amber-300">Detalle:</strong> {item.differenceSummary}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Action buttons */}
+              <div className="flex flex-col sm:flex-row items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowIntegrityDetails(false)}
+                  className="w-full sm:w-auto px-4 py-2.5 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 cursor-pointer min-h-[44px]"
+                >
+                  Cerrar
+                </button>
+                <button
+                  type="button"
+                  disabled={isReconciling}
+                  onClick={async () => {
+                    await handleReconcileIntegrity();
+                    setShowIntegrityDetails(false);
+                  }}
+                  className="w-full sm:w-auto px-5 py-2.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer min-h-[44px] active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isReconciling ? 'animate-spin' : ''}`} />
+                  <span>Reconciliar y Sincronizar Todo</span>
+                </button>
               </div>
             </motion.div>
           </div>

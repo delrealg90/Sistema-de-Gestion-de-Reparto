@@ -1241,34 +1241,41 @@ export default function RepartoSheet({
                     <span className={textLabelClass}>Kg Mañana (Tortilla)</span>
                     <span className={textValueClass}>{tiendaSeleccionada.kgManana} kg</span>
                   </div>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: Math.max(0, (tiendaSeleccionada.kgManana || 0) - 5) }); }}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: Math.max(0, Math.round(((tiendaSeleccionada.kgManana || 0) - 1) * 10) / 10) }); }}
                       className={`bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold border border-slate-200/80 dark:border-slate-700 ${btnGridClass}`}
                     >
-                      <Minus className={iconSizeSmallClass} />5
+                      -1 kg
                     </button>
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: Math.max(0, (tiendaSeleccionada.kgManana || 0) - 1) }); }}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: Math.max(0, Math.round(((tiendaSeleccionada.kgManana || 0) - 0.5) * 10) / 10) }); }}
                       className={`bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold border border-slate-200/80 dark:border-slate-700 ${btnGridClass}`}
                     >
-                      <Minus className={iconSizeClass} />
+                      -½ kg
                     </button>
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: (tiendaSeleccionada.kgManana || 0) + 1 }); }}
-                      className={`bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-bold border border-emerald-200/60 dark:border-emerald-800/40 ${btnGridClass}`}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: Math.round(((tiendaSeleccionada.kgManana || 0) + 0.5) * 10) / 10 }); }}
+                      className={`bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-black border border-emerald-200/80 dark:border-emerald-800/60 ${btnGridClass}`}
                     >
-                      <Plus className={iconSizeClass} />
+                      +½ kg
                     </button>
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: (tiendaSeleccionada.kgManana || 0) + 5 }); }}
-                      className={`bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-bold border border-emerald-200/60 dark:border-emerald-800/40 ${btnGridClass}`}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: Math.round(((tiendaSeleccionada.kgManana || 0) + 1) * 10) / 10 }); }}
+                      className={`bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 font-black border border-emerald-300/80 dark:border-emerald-700/60 ${btnGridClass}`}
                     >
-                      <Plus className={iconSizeSmallClass} />5
+                      +1 kg
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: Math.round(((tiendaSeleccionada.kgManana || 0) + 5) * 10) / 10 }); }}
+                      className={`bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-xs ${btnGridClass}`}
+                    >
+                      +5 kg
                     </button>
                   </div>
                   {/* Manual input & Quick pills */}
@@ -1287,6 +1294,13 @@ export default function RepartoSheet({
                     <div className="flex gap-1 shrink-0 items-center">
                       <button 
                         type="button"
+                        onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: Math.round(((tiendaSeleccionada.kgManana || 0) + 0.5) * 10) / 10 }); }}
+                        className={btnHelperClass}
+                      >
+                        +½
+                      </button>
+                      <button 
+                        type="button"
                         onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: (tiendaSeleccionada.kgManana || 0) + 1 }); }}
                         className={btnHelperClass}
                       >
@@ -1299,33 +1313,6 @@ export default function RepartoSheet({
                       >
                         +5
                       </button>
-                      <button 
-                        type="button"
-                        onClick={() => { triggerHaptic(); updateTiendaField({ kgManana: (tiendaSeleccionada.kgManana || 0) + 10 }); }}
-                        className={btnHelperClass}
-                      >
-                        +10
-                      </button>
-
-                      {/* Paquete Medio Kilo */}
-                      <button 
-                        type="button"
-                        onClick={() => { triggerHaptic(); updateTiendaField({ mediosKilos: (tiendaSeleccionada.mediosKilos || 0) + 1 }); }}
-                        className={btnMedioKiloClass}
-                        title="Añadir paquete de medio kilo"
-                      >
-                        +1 Paq ½ kg ({tiendaSeleccionada.mediosKilos || 0})
-                      </button>
-                      {(tiendaSeleccionada.mediosKilos || 0) > 0 && (
-                        <button 
-                          type="button"
-                          onClick={() => { triggerHaptic(); updateTiendaField({ mediosKilos: Math.max(0, (tiendaSeleccionada.mediosKilos || 0) - 1) }); }}
-                          className={btnMedioKiloMinusClass}
-                          title="Restar paquete de medio kilo"
-                        >
-                          -1
-                        </button>
-                      )}
                     </div>
                   </div>
                 </div>
@@ -1336,34 +1323,41 @@ export default function RepartoSheet({
                     <span className={textLabelClass}>Kg Tarde (Tortilla)</span>
                     <span className={textValueClass}>{tiendaSeleccionada.kgTarde} kg</span>
                   </div>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: Math.max(0, (tiendaSeleccionada.kgTarde || 0) - 5) }); }}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: Math.max(0, Math.round(((tiendaSeleccionada.kgTarde || 0) - 1) * 10) / 10) }); }}
                       className={`bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold border border-slate-200/80 dark:border-slate-700 ${btnGridClass}`}
                     >
-                      <Minus className={iconSizeSmallClass} />5
+                      -1 kg
                     </button>
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: Math.max(0, (tiendaSeleccionada.kgTarde || 0) - 1) }); }}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: Math.max(0, Math.round(((tiendaSeleccionada.kgTarde || 0) - 0.5) * 10) / 10) }); }}
                       className={`bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold border border-slate-200/80 dark:border-slate-700 ${btnGridClass}`}
                     >
-                      <Minus className={iconSizeClass} />
+                      -½ kg
                     </button>
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: (tiendaSeleccionada.kgTarde || 0) + 1 }); }}
-                      className={`bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-bold border border-emerald-200/60 dark:border-emerald-800/40 ${btnGridClass}`}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: Math.round(((tiendaSeleccionada.kgTarde || 0) + 0.5) * 10) / 10 }); }}
+                      className={`bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-black border border-emerald-200/80 dark:border-emerald-800/60 ${btnGridClass}`}
                     >
-                      <Plus className={iconSizeClass} />
+                      +½ kg
                     </button>
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: (tiendaSeleccionada.kgTarde || 0) + 5 }); }}
-                      className={`bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-bold border border-emerald-200/60 dark:border-emerald-800/40 ${btnGridClass}`}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: Math.round(((tiendaSeleccionada.kgTarde || 0) + 1) * 10) / 10 }); }}
+                      className={`bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 font-black border border-emerald-300/80 dark:border-emerald-700/60 ${btnGridClass}`}
                     >
-                      <Plus className={iconSizeSmallClass} />5
+                      +1 kg
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: Math.round(((tiendaSeleccionada.kgTarde || 0) + 5) * 10) / 10 }); }}
+                      className={`bg-emerald-600 hover:bg-emerald-500 text-white font-black shadow-xs ${btnGridClass}`}
+                    >
+                      +5 kg
                     </button>
                   </div>
                   <div className="flex gap-2">
@@ -1381,6 +1375,13 @@ export default function RepartoSheet({
                     <div className="flex gap-1 shrink-0 items-center">
                       <button 
                         type="button"
+                        onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: Math.round(((tiendaSeleccionada.kgTarde || 0) + 0.5) * 10) / 10 }); }}
+                        className={btnHelperClass}
+                      >
+                        +½
+                      </button>
+                      <button 
+                        type="button"
                         onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: (tiendaSeleccionada.kgTarde || 0) + 1 }); }}
                         className={btnHelperClass}
                       >
@@ -1393,33 +1394,6 @@ export default function RepartoSheet({
                       >
                         +5
                       </button>
-                      <button 
-                        type="button"
-                        onClick={() => { triggerHaptic(); updateTiendaField({ kgTarde: (tiendaSeleccionada.kgTarde || 0) + 10 }); }}
-                        className={btnHelperClass}
-                      >
-                        +10
-                      </button>
-
-                      {/* Paquete Medio Kilo */}
-                      <button 
-                        type="button"
-                        onClick={() => { triggerHaptic(); updateTiendaField({ mediosKilos: (tiendaSeleccionada.mediosKilos || 0) + 1 }); }}
-                        className={btnMedioKiloClass}
-                        title="Añadir paquete de medio kilo"
-                      >
-                        +1 Paq ½ kg ({tiendaSeleccionada.mediosKilos || 0})
-                      </button>
-                      {(tiendaSeleccionada.mediosKilos || 0) > 0 && (
-                        <button 
-                          type="button"
-                          onClick={() => { triggerHaptic(); updateTiendaField({ mediosKilos: Math.max(0, (tiendaSeleccionada.mediosKilos || 0) - 1) }); }}
-                          className={btnMedioKiloMinusClass}
-                          title="Restar paquete de medio kilo"
-                        >
-                          -1
-                        </button>
-                      )}
                     </div>
                   </div>
                 </div>
@@ -1430,34 +1404,41 @@ export default function RepartoSheet({
                     <span className={textLabelRoseClass}>Cambios / Merma Tortilla (Kg)</span>
                     <span className={textValueRoseClass}>{tiendaSeleccionada.cambios} kg</span>
                   </div>
-                  <div className="grid grid-cols-4 gap-2">
+                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ cambios: Math.max(0, (tiendaSeleccionada.cambios || 0) - 5) }); }}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ cambios: Math.max(0, Math.round(((tiendaSeleccionada.cambios || 0) - 1) * 10) / 10) }); }}
                       className={`bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold border border-slate-200/80 dark:border-slate-700 ${btnGridClass}`}
                     >
-                      -5
+                      -1 kg
                     </button>
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ cambios: Math.max(0, (tiendaSeleccionada.cambios || 0) - 1) }); }}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ cambios: Math.max(0, Math.round(((tiendaSeleccionada.cambios || 0) - 0.5) * 10) / 10) }); }}
                       className={`bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold border border-slate-200/80 dark:border-slate-700 ${btnGridClass}`}
                     >
-                      -1
+                      -½ kg
                     </button>
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ cambios: (tiendaSeleccionada.cambios || 0) + 1 }); }}
-                      className={`bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-bold border border-rose-200/60 dark:border-rose-800/40 ${btnGridClass}`}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ cambios: Math.round(((tiendaSeleccionada.cambios || 0) + 0.5) * 10) / 10 }); }}
+                      className={`bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 font-black border border-rose-300/80 dark:border-rose-800 ${btnGridClass}`}
                     >
-                      +1
+                      +½ kg
                     </button>
                     <button 
                       type="button"
-                      onClick={() => { triggerHaptic(); updateTiendaField({ cambios: (tiendaSeleccionada.cambios || 0) + 5 }); }}
-                      className={`bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-bold border border-rose-200/60 dark:border-rose-800/40 ${btnGridClass}`}
+                      onClick={() => { triggerHaptic(); updateTiendaField({ cambios: Math.round(((tiendaSeleccionada.cambios || 0) + 1) * 10) / 10 }); }}
+                      className={`bg-rose-200 hover:bg-rose-300 dark:bg-rose-900/60 text-rose-900 dark:text-rose-200 font-black border border-rose-400/80 dark:border-rose-700 ${btnGridClass}`}
                     >
-                      +5
+                      +1 kg
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => { triggerHaptic(); updateTiendaField({ cambios: Math.round(((tiendaSeleccionada.cambios || 0) + 5) * 10) / 10 }); }}
+                      className={`bg-rose-600 hover:bg-rose-500 text-white font-black shadow-xs ${btnGridClass}`}
+                    >
+                      +5 kg
                     </button>
                   </div>
                 </div>

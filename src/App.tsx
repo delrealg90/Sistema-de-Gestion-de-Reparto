@@ -760,6 +760,16 @@ export default function App() {
     }
   };
 
+  const handleSaveTiendas = (nuevasTiendas: Tienda[]) => {
+    setTiendas(nuevasTiendas);
+    saveTiendas(nuevasTiendas);
+  };
+
+  const handleSaveRepartos = (nuevosRepartos: RepartoDia[]) => {
+    setRepartos(nuevosRepartos);
+    saveRepartos(nuevosRepartos);
+  };
+
   const handleClearHistoryOnly = async () => {
     limpiarHistorialOperativo();
     setRepartoActual(null);
@@ -1029,7 +1039,11 @@ export default function App() {
                   {controlSubTab === 'settings' && (
                     <SettingsPanel 
                       config={config}
+                      tiendas={tiendas}
+                      repartos={repartos}
                       onSaveConfig={handleSaveConfig}
+                      onSaveTiendas={handleSaveTiendas}
+                      onSaveRepartos={handleSaveRepartos}
                       onClearAllData={handleClearAllData}
                       onClearHistoryOnly={handleClearHistoryOnly}
                       onLogout={handleLogout}

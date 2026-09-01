@@ -54,6 +54,7 @@ export default function StoreManager({
   const [precioMasa, setPrecioMasa] = useState(config.precioMasaDefault || 18.00);
   const [precioFrijol, setPrecioFrijol] = useState(config.precioFrijolDefault || 18.00);
   const [notas, setNotas] = useState('');
+  const [productosHabituales, setProductosHabituales] = useState<string[]>(['tortilla', 'frijol']);
 
   const showFeedback = (msg: string) => {
     setMensajeExito(msg);
@@ -71,7 +72,8 @@ export default function StoreManager({
       precioBase: Number(precioBase) || config.precioKgDefault,
       precioMasa: Number(precioMasa) || config.precioMasaDefault || 18.00,
       precioFrijol: Number(precioFrijol) || config.precioFrijolDefault || 18.00,
-      notas: notas.trim()
+      notas: notas.trim(),
+      productosHabituales: productosHabituales.length > 0 ? productosHabituales : ['tortilla', 'frijol']
     });
 
     showFeedback(`Cliente "${cleanNombre}" registrado correctamente.`);
@@ -83,6 +85,7 @@ export default function StoreManager({
     setPrecioMasa(config.precioMasaDefault || 18.00);
     setPrecioFrijol(config.precioFrijolDefault || 18.00);
     setNotas('');
+    setProductosHabituales(['tortilla', 'frijol']);
     setMostrarFormulario(false);
   };
 
@@ -91,7 +94,10 @@ export default function StoreManager({
     setTiendaEditando({
       ...tienda,
       precioMasa: tienda.precioMasa !== undefined ? tienda.precioMasa : (config.precioMasaDefault || 18.00),
-      precioFrijol: tienda.precioFrijol !== undefined ? tienda.precioFrijol : (config.precioFrijolDefault || 18.00)
+      precioFrijol: tienda.precioFrijol !== undefined ? tienda.precioFrijol : (config.precioFrijolDefault || 18.00),
+      productosHabituales: tienda.productosHabituales && tienda.productosHabituales.length > 0 
+        ? tienda.productosHabituales 
+        : ['tortilla', 'frijol']
     });
   };
 
@@ -314,6 +320,50 @@ export default function StoreManager({
 
               <div>
                 <label className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">
+                  Productos Habituales para esta Tienda
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { key: 'tortilla', label: '🌽 Tortilla' },
+                    { key: 'frijol', label: '🫘 Frijol' },
+                    { key: 'masa', label: '🟡 Masa' },
+                    { key: 'totopos', label: '🍟 Totopos' },
+                    { key: 'salsas', label: '🌶️ Salsas' },
+                    { key: 'otros', label: '➕ Extras' }
+                  ].map(p => {
+                    const isSel = productosHabituales.includes(p.key);
+                    const isTortilla = p.key === 'tortilla';
+                    return (
+                      <button
+                        key={p.key}
+                        type="button"
+                        disabled={isTortilla}
+                        onClick={() => {
+                          if (isTortilla) return;
+                          if (isSel) {
+                            setProductosHabituales(prev => prev.filter(k => k !== p.key));
+                          } else {
+                            setProductosHabituales(prev => [...prev, p.key]);
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer select-none ${
+                          isSel
+                            ? 'bg-emerald-600 text-white shadow-2xs'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                        }`}
+                      >
+                        {p.label} {isSel ? '✓' : '+'}
+                      </button>
+                    );
+                  })}
+                </div>
+                <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 block">
+                  Determina qué campos aparecen automáticamente al registrar el reparto
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">
                   Ubicación / Dirección (Opcional)
                 </label>
                 <div className="relative">
@@ -458,6 +508,56 @@ export default function StoreManager({
                       />
                     </div>
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-1.5">
+                    Productos Habituales para esta Tienda
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { key: 'tortilla', label: '🌽 Tortilla' },
+                      { key: 'frijol', label: '🫘 Frijol' },
+                      { key: 'masa', label: '🟡 Masa' },
+                      { key: 'totopos', label: '🍟 Totopos' },
+                      { key: 'salsas', label: '🌶️ Salsas' },
+                      { key: 'otros', label: '➕ Extras' }
+                    ].map(p => {
+                      const currentHab = tiendaEditando.productosHabituales || ['tortilla', 'frijol'];
+                      const isSel = currentHab.includes(p.key);
+                      const isTortilla = p.key === 'tortilla';
+                      return (
+                        <button
+                          key={p.key}
+                          type="button"
+                          disabled={isTortilla}
+                          onClick={() => {
+                            if (isTortilla) return;
+                            let updated: string[];
+                            if (isSel) {
+                              updated = currentHab.filter(k => k !== p.key);
+                            } else {
+                              updated = [...currentHab, p.key];
+                            }
+                            setTiendaEditando({
+                              ...tiendaEditando,
+                              productosHabituales: updated
+                            });
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer select-none ${
+                            isSel
+                              ? 'bg-emerald-600 text-white shadow-2xs'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200'
+                          }`}
+                        >
+                          {p.label} {isSel ? '✓' : '+'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500 mt-1 block">
+                    Determina qué productos aparecen por defecto al entregar a esta tienda
+                  </span>
                 </div>
 
                 <div>

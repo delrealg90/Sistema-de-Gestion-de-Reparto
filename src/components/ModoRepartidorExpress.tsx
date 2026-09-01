@@ -3,19 +3,17 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { 
   Truck, 
   Store, 
   Check, 
-  CheckCircle2, 
   ChevronRight, 
   ChevronLeft, 
   ArrowRight, 
   ArrowLeft, 
   Plus, 
   Minus, 
-  DollarSign, 
   AlertCircle, 
   Sparkles, 
   Cloud, 
@@ -23,22 +21,15 @@ import {
   FileText, 
   MapPin, 
   Search, 
-  Calendar, 
-  User, 
-  Save, 
-  RotateCcw, 
   ListFilter,
   Play,
-  Layers,
-  Phone,
-  Sun,
-  Glasses,
   Trash2,
-  AlertTriangle
+  AlertTriangle,
+  Scale
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { RepartoDia, FilaReparto, ConfigGeneral, Tienda, UserAccount } from '../types';
-import { calcularTotalesFila, calcularTotalesDia } from '../utils/storage';
+import { calcularTotalesFila, calcularTotalesDia, saveTiendas } from '../utils/storage';
 
 interface ModoRepartidorExpressProps {
   repartoActual: RepartoDia | null;
@@ -52,6 +43,66 @@ interface ModoRepartidorExpressProps {
   isOnline?: boolean;
   user?: UserAccount | null;
 }
+
+interface ProductConfig {
+  key: string;
+  label: string;
+  icon: string;
+  activeBg: string;
+  activeText: string;
+  activeBorder: string;
+}
+
+const AVAILABLE_PRODUCTS: ProductConfig[] = [
+  {
+    key: 'tortilla',
+    label: 'Tortilla',
+    icon: '🌽',
+    activeBg: 'bg-emerald-100 dark:bg-emerald-950/60',
+    activeText: 'text-emerald-900 dark:text-emerald-200',
+    activeBorder: 'border-emerald-300 dark:border-emerald-700'
+  },
+  {
+    key: 'frijol',
+    label: 'Frijol',
+    icon: '🫘',
+    activeBg: 'bg-amber-100 dark:bg-amber-950/60',
+    activeText: 'text-amber-900 dark:text-amber-200',
+    activeBorder: 'border-amber-300 dark:border-amber-700'
+  },
+  {
+    key: 'masa',
+    label: 'Masa',
+    icon: '🟡',
+    activeBg: 'bg-yellow-100 dark:bg-yellow-950/60',
+    activeText: 'text-yellow-900 dark:text-yellow-200',
+    activeBorder: 'border-yellow-300 dark:border-yellow-700'
+  },
+  {
+    key: 'totopos',
+    label: 'Totopos',
+    icon: '🍟',
+    activeBg: 'bg-orange-100 dark:bg-orange-950/60',
+    activeText: 'text-orange-900 dark:text-orange-200',
+    activeBorder: 'border-orange-300 dark:border-orange-700'
+  },
+  {
+    key: 'salsas',
+    label: 'Salsas',
+    icon: '🌶️',
+    activeBg: 'bg-red-100 dark:bg-red-950/60',
+    activeText: 'text-red-900 dark:text-red-200',
+    activeBorder: 'border-red-300 dark:border-red-700'
+  },
+  {
+    key: 'otros',
+    label: 'Extras',
+    icon: '➕',
+    activeBg: 'bg-blue-100 dark:bg-blue-950/60',
+    activeText: 'text-blue-900 dark:text-blue-200',
+    activeBorder: 'border-blue-300 dark:border-blue-700'
+  }
+];
 
 export default function ModoRepartidorExpress({
   repartoActual,
@@ -116,7 +167,16 @@ export default function ModoRepartidorExpress({
     
     let visitadas = 0;
     filas.forEach(f => {
-      const hasDelivery = (f.kgManana > 0 || f.kgTarde > 0 || f.frijol > 0 || (f.totopos || 0) > 0 || (f.salsas || 0) > 0 || f.pago > 0 || (f.otros || 0) > 0);
+      const hasDelivery = (
+        (f.kgManana || 0) > 0 || 
+        (f.kgTarde || 0) > 0 || 
+        (f.kgMasa || 0) > 0 ||
+        (f.frijol || 0) > 0 || 
+        (f.totopos || 0) > 0 || 
+        (f.salsas || 0) > 0 || 
+        (f.pago || 0) > 0 || 
+        (f.otros || 0) > 0
+      );
       if (hasDelivery) visitadas++;
     });
 
@@ -139,9 +199,70 @@ export default function ModoRepartidorExpress({
       currentFila, 
       config.precioFrijolDefault, 
       config.precioTotoposDefault, 
-      config.precioSalsasDefault
+      config.precioSalsasDefault,
+      config.precioMasaDefault
     );
   }, [currentFila, config]);
+
+  // Determine active product tabs dynamically for this specific store
+  const activeProducts = useMemo(() => {
+    if (!currentFila) return ['tortilla', 'frijol'];
+
+    // 1. If explicitly set in row
+    if (currentFila.productosActivos && currentFila.productosActivos.length > 0) {
+      return currentFila.productosActivos;
+    }
+
+    // 2. If defined in master store profile
+    if (currentTiendaMaster?.productosHabituales && currentTiendaMaster.productosHabituales.length > 0) {
+      return currentTiendaMaster.productosHabituales;
+    }
+
+    // 3. Dynamic auto-detection based on current entered quantities
+    const detected = ['tortilla']; // Tortilla always included
+    if ((currentFila.kgMasa || 0) > 0) detected.push('masa');
+    if ((currentFila.frijol || 0) > 0 || (currentFila.mermaFrijol || 0) > 0) detected.push('frijol');
+    if ((currentFila.totopos || 0) > 0) detected.push('totopos');
+    if ((currentFila.salsas || 0) > 0) detected.push('salsas');
+    if ((currentFila.otros || 0) > 0) detected.push('otros');
+
+    // Default fallback: If only tortilla detected and store has specific masa price but no frijol, show masa
+    if (detected.length === 1) {
+      if (currentTiendaMaster?.precioMasa && currentTiendaMaster.precioMasa > 0) {
+        detected.push('masa');
+      } else {
+        detected.push('frijol');
+      }
+    }
+
+    return detected;
+  }, [currentFila, currentTiendaMaster]);
+
+  // Toggle active product visibility for current store
+  const toggleProductForStore = (productKey: string) => {
+    if (productKey === 'tortilla') return; // Tortilla is core
+    triggerHaptic(12);
+
+    let updated: string[];
+    if (activeProducts.includes(productKey)) {
+      updated = activeProducts.filter(p => p !== productKey);
+    } else {
+      updated = [...activeProducts, productKey];
+    }
+
+    updateCurrentFilaField({ productosActivos: updated });
+
+    // Persist to store profile so it remembers for future sessions
+    if (currentTiendaMaster) {
+      const updatedTiendas = tiendas.map(t => {
+        if (t.id === currentTiendaMaster.id) {
+          return { ...t, productosHabituales: updated };
+        }
+        return t;
+      });
+      saveTiendas(updatedTiendas);
+    }
+  };
 
   // Update a field in the current row
   const updateCurrentFilaField = (updates: Partial<FilaReparto>) => {
@@ -161,6 +282,7 @@ export default function ModoRepartidorExpress({
           updates.kgTarde !== undefined ||
           updates.mediosKilos !== undefined ||
           updates.cambios !== undefined ||
+          updates.kgMasa !== undefined ||
           updates.frijol !== undefined ||
           updates.mermaFrijol !== undefined ||
           updates.totopos !== undefined ||
@@ -171,7 +293,8 @@ export default function ModoRepartidorExpress({
             updated,
             config.precioFrijolDefault,
             config.precioTotoposDefault,
-            config.precioSalsasDefault
+            config.precioSalsasDefault,
+            config.precioMasaDefault
           );
           updated.pago = totalVenta;
         }
@@ -191,9 +314,18 @@ export default function ModoRepartidorExpress({
         updatedReparto,
         config.precioFrijolDefault,
         config.precioTotoposDefault,
-        config.precioSalsasDefault
+        config.precioSalsasDefault,
+        config.precioMasaDefault
       )
     );
+  };
+
+  // Quick helper for numeric adjustments with 0.5 precision
+  const adjustField = (field: keyof FilaReparto, delta: number) => {
+    triggerHaptic(12);
+    const currentVal = Number(currentFila?.[field]) || 0;
+    const newVal = Math.max(0, Math.round((currentVal + delta) * 10) / 10);
+    updateCurrentFilaField({ [field]: newVal });
   };
 
   // 1-Touch Payment Handlers
@@ -218,12 +350,11 @@ export default function ModoRepartidorExpress({
   const handleNextStore = () => {
     triggerHaptic(15);
     setShowSaveSuccessFlash(true);
-    setTimeout(() => setShowSaveSuccessFlash(false), 900);
+    setTimeout(() => setShowSaveSuccessFlash(false), 800);
 
     if (activeStoreIndex < filas.length - 1) {
       setActiveStoreIndex(prev => prev + 1);
     } else {
-      // If at end of route, prompt or stay
       triggerHaptic(30);
     }
   };
@@ -272,7 +403,7 @@ export default function ModoRepartidorExpress({
                 Iniciar Reparto del Día
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-                Interfaz táctil ultra rápida para venta y cobranza en campo
+                Captura rápida y limpia para entrega y cobranza en ruta
               </p>
             </div>
           </div>
@@ -327,7 +458,7 @@ export default function ModoRepartidorExpress({
             <div className="p-4 bg-emerald-50/70 dark:bg-emerald-950/30 rounded-2xl border border-emerald-100 dark:border-emerald-900/40 flex items-start gap-3 mt-4">
               <Sparkles className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
               <p className="text-xs text-emerald-900 dark:text-emerald-300 leading-relaxed font-medium">
-                Al comenzar, las tiendas se organizarán en una vista de entrega rápida 1-a-1 con botones gigantes y cobro instantáneo con 1 toque.
+                Las tiendas se mostrarán una por una con controles simplificados, botones de ½ kg y ajuste automático según los productos que consume cada tienda.
               </p>
             </div>
 
@@ -365,11 +496,19 @@ export default function ModoRepartidorExpress({
   const isLastStore = activeStoreIndex === filas.length - 1;
   const isFirstStore = activeStoreIndex === 0;
 
+  const precioTortilla = currentFila.precioBaseHistorico || config.precioKgDefault;
+  const precioFrijol = (currentFila.precioFrijolHistorico !== undefined && currentFila.precioFrijolHistorico > 0)
+    ? currentFila.precioFrijolHistorico
+    : (currentTiendaMaster?.precioFrijol || config.precioFrijolDefault);
+  const precioMasa = (currentFila.precioMasaHistorico !== undefined && currentFila.precioMasaHistorico > 0)
+    ? currentFila.precioMasaHistorico
+    : (currentTiendaMaster?.precioMasa || config.precioMasaDefault || 18.00);
+
   return (
-    <div className="max-w-xl mx-auto space-y-4 pb-28">
+    <div className="max-w-xl mx-auto space-y-4 pb-32">
       
       {/* 1. TOP ROUTE STATUS & PROGRESS HEADER */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-sm p-4.5 space-y-3">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-sm p-4 space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
@@ -388,12 +527,12 @@ export default function ModoRepartidorExpress({
 
           <div className="flex items-center gap-2">
             {isOnline ? (
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800 text-[10px] font-black">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800 text-[10px] font-black">
                 <Cloud className="w-3 h-3" />
                 <span className="hidden sm:inline">ONLINE</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800 text-[10px] font-black">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800 text-[10px] font-black">
                 <CloudOff className="w-3 h-3" />
                 <span>LOCAL</span>
               </span>
@@ -419,7 +558,7 @@ export default function ModoRepartidorExpress({
                 title="Ver hoja completa en tabla"
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Ver Tabla</span>
+                <span className="hidden sm:inline">Tabla</span>
               </button>
             )}
           </div>
@@ -429,7 +568,7 @@ export default function ModoRepartidorExpress({
         <div className="space-y-1.5 pt-1">
           <div className="flex justify-between items-center text-xs font-bold text-slate-600 dark:text-slate-300">
             <span className="flex items-center gap-1">
-              <span>Progreso de Ruta:</span>
+              <span>Progreso:</span>
               <strong className="text-emerald-600 dark:text-emerald-400">{progressMetrics.visitadas} de {progressMetrics.total} visitadas</strong>
             </span>
             <span className="font-mono text-emerald-600 dark:text-emerald-400 font-black">{progressMetrics.porcentaje}%</span>
@@ -445,9 +584,9 @@ export default function ModoRepartidorExpress({
           </div>
 
           {/* Quick Route KPI Badges */}
-          <div className="grid grid-cols-3 gap-2 pt-1.5">
+          <div className="grid grid-cols-3 gap-2 pt-1">
             <div className="bg-slate-50 dark:bg-slate-950/60 p-2 rounded-xl text-center border border-slate-100 dark:border-slate-800">
-              <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide block">Cobrado Hoy</span>
+              <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide block">Cobrado</span>
               <span className="text-xs font-black font-mono text-emerald-600 dark:text-emerald-400">
                 ${repartoActual.totalCobradoPesos.toFixed(2)}
               </span>
@@ -469,7 +608,7 @@ export default function ModoRepartidorExpress({
       </div>
 
       {/* 2. STORE STEPPER BAR (PREV / CURRENT / NEXT) */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm p-3 flex items-center justify-between gap-2">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 shadow-sm p-2.5 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={handlePrevStore}
@@ -507,15 +646,15 @@ export default function ModoRepartidorExpress({
         </button>
       </div>
 
-      {/* 3. MAIN STORE DELIVERY CARD (HIGH TACTILE) */}
+      {/* 3. MAIN STORE DELIVERY CARD (HIGH TACTILE & CLEAN) */}
       <AnimatePresence mode="wait">
         <motion.div
           key={currentFila.tiendaId || activeStoreIndex}
-          initial={{ opacity: 0, x: 12 }}
+          initial={{ opacity: 0, x: 10 }}
           animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -12 }}
+          exit={{ opacity: 0, x: -10 }}
           transition={{ duration: 0.15 }}
-          className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-md p-5 sm:p-6 space-y-5 relative overflow-hidden"
+          className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-md p-4 sm:p-5 space-y-4 relative overflow-hidden"
         >
           {/* Flash animation on saved */}
           {showSaveSuccessFlash && (
@@ -532,42 +671,83 @@ export default function ModoRepartidorExpress({
           )}
 
           {/* Store Info Header */}
-          <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="p-1.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 rounded-lg">
-                  <Store className="w-4 h-4" />
-                </span>
-                <h2 className="text-xl sm:text-2xl font-black text-slate-950 dark:text-white tracking-tight">
-                  {currentFila.tiendaNombre}
-                </h2>
-              </div>
-              
-              {currentTiendaMaster?.ubicacion && (
-                <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="truncate">{currentTiendaMaster.ubicacion}</span>
+          <div className="space-y-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="p-1.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 rounded-lg shrink-0">
+                    <Store className="w-4 h-4" />
+                  </span>
+                  <h2 className="text-lg sm:text-xl font-black text-slate-950 dark:text-white tracking-tight truncate">
+                    {currentFila.tiendaNombre}
+                  </h2>
                 </div>
-              )}
+                
+                {currentTiendaMaster?.ubicacion && (
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium pl-0.5">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="truncate">{currentTiendaMaster.ubicacion}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Price Badges */}
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                <span className="bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-black text-xs px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                  ${precioTortilla.toFixed(2)}/kg
+                </span>
+                {activeProducts.includes('frijol') && (
+                  <span className="bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-300 font-bold text-xs px-2 py-1 rounded-lg border border-amber-200/70 dark:border-amber-900/40">
+                    Frijol: ${precioFrijol.toFixed(2)}
+                  </span>
+                )}
+                {activeProducts.includes('masa') && (
+                  <span className="bg-yellow-50 dark:bg-yellow-950/40 text-yellow-900 dark:text-yellow-300 font-bold text-xs px-2 py-1 rounded-lg border border-yellow-200/70 dark:border-yellow-900/40">
+                    Masa: ${precioMasa.toFixed(2)}
+                  </span>
+                )}
+              </div>
             </div>
 
-            {/* Price Tags */}
-            <div className="flex flex-col items-end gap-1 shrink-0">
-              <span className="bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-black text-xs px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700">
-                ${currentFila.precioBaseHistorico.toFixed(2)}/kg
+            {/* DYNAMIC PRODUCTS CHIPS SELECTOR */}
+            <div className="pt-1.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+              <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide shrink-0">
+                Productos:
               </span>
-              <span className="bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 font-bold text-[10px] px-2 py-0.5 rounded-lg border border-amber-200/70 dark:border-amber-900/40">
-                Frijol: ${(currentFila.precioFrijolHistorico ?? config.precioFrijolDefault).toFixed(2)}/pz
-              </span>
+              <div className="flex items-center gap-1.5">
+                {AVAILABLE_PRODUCTS.map(prod => {
+                  const isActive = activeProducts.includes(prod.key);
+                  const isCore = prod.key === 'tortilla';
+                  return (
+                    <button
+                      key={prod.key}
+                      type="button"
+                      disabled={isCore}
+                      onClick={() => toggleProductForStore(prod.key)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer select-none active:scale-95 whitespace-nowrap ${
+                        isActive
+                          ? `${prod.activeBg} ${prod.activeText} ${prod.activeBorder} border shadow-2xs`
+                          : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 border border-slate-200/60 dark:border-slate-700/60'
+                      }`}
+                      title={isActive ? `Ocultar ${prod.label}` : `Activar ${prod.label} para esta tienda`}
+                    >
+                      <span>{prod.icon}</span>
+                      <span>{prod.label}</span>
+                      {isActive && !isCore && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      {!isActive && <Plus className="w-2.5 h-2.5 opacity-60" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
-          {/* SECTION A: TORTILLAS (KG MAÑANA / TARDE) */}
-          <div className="space-y-3 bg-slate-50 dark:bg-slate-950/60 p-4.5 rounded-2xl border border-slate-200/70 dark:border-slate-800">
+          {/* SECTION A: TORTILLAS (MAÑANA / TARDE) */}
+          <div className="space-y-3 bg-slate-50 dark:bg-slate-950/60 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                  Tortilla de Maíz
+                <span className="text-xs font-black text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1">
+                  <span>🌽</span> Tortillas de Maíz
                 </span>
                 {/* Turno pills */}
                 <div className="flex rounded-lg bg-slate-200/80 dark:bg-slate-800 p-0.5 text-[10px] font-extrabold">
@@ -615,302 +795,445 @@ export default function ModoRepartidorExpress({
               </div>
             </div>
 
-            {/* Turno: Mañana Input & Tactile Buttons */}
+            {/* Turno: Mañana Input & Streamlined Buttons with 1/2 kg */}
             {(activeTurno === 'manana' || activeTurno === 'ambos') && (
               <div className="space-y-2 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/80 dark:border-slate-800">
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-extrabold text-slate-600 dark:text-slate-300">Entrega Mañana</span>
-                  <span className="font-mono text-lg font-black text-slate-950 dark:text-white">
-                    {currentFila.kgManana || 0} kg
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <input 
+                      type="number"
+                      step="any"
+                      value={currentFila.kgManana || ''}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        updateCurrentFilaField({ kgManana: isNaN(v) ? 0 : Math.max(0, v) });
+                      }}
+                      placeholder="0"
+                      className="w-20 text-center bg-slate-50 dark:bg-slate-950 font-mono text-base font-black rounded-lg py-1 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    />
+                    <span className="text-xs font-bold text-slate-400">kg</span>
+                  </div>
                 </div>
-                {/* Tactile increment row */}
+                
+                {/* Clean 5-Button Row with ½ kg */}
                 <div className="grid grid-cols-5 gap-1.5">
                   <button 
                     type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ kgManana: Math.max(0, (currentFila.kgManana || 0) - 5) }); }}
-                    className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-extrabold text-xs active:scale-95 cursor-pointer transition-transform"
+                    onClick={() => adjustField('kgManana', -1)}
+                    className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs active:scale-95 cursor-pointer transition-transform border border-slate-200/60 dark:border-slate-700"
                   >
-                    -5
+                    -1 kg
                   </button>
                   <button 
                     type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ kgManana: Math.max(0, (currentFila.kgManana || 0) - 1) }); }}
-                    className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-black text-sm active:scale-95 cursor-pointer transition-transform"
+                    onClick={() => adjustField('kgManana', -0.5)}
+                    className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs active:scale-95 cursor-pointer transition-transform border border-slate-200/60 dark:border-slate-700"
                   >
-                    -1
+                    -½ kg
                   </button>
                   <button 
                     type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ kgManana: (currentFila.kgManana || 0) + 1 }); }}
-                    className="py-2.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-black text-sm active:scale-95 cursor-pointer transition-transform"
+                    onClick={() => adjustField('kgManana', 0.5)}
+                    className="py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-black text-xs active:scale-95 cursor-pointer transition-transform border border-emerald-200/80 dark:border-emerald-800/60"
                   >
-                    +1
+                    +½ kg
                   </button>
                   <button 
                     type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ kgManana: (currentFila.kgManana || 0) + 5 }); }}
+                    onClick={() => adjustField('kgManana', 1)}
+                    className="py-2.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 font-black text-xs active:scale-95 cursor-pointer transition-transform border border-emerald-300/80 dark:border-emerald-700/60"
+                  >
+                    +1 kg
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => adjustField('kgManana', 5)}
                     className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs active:scale-95 cursor-pointer transition-transform shadow-xs"
                   >
-                    +5
-                  </button>
-                  <button 
-                    type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ kgManana: (currentFila.kgManana || 0) + 10 }); }}
-                    className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs active:scale-95 cursor-pointer transition-transform shadow-xs"
-                  >
-                    +10
+                    +5 kg
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Turno: Tarde Input & Tactile Buttons */}
+            {/* Turno: Tarde Input & Streamlined Buttons with 1/2 kg */}
             {(activeTurno === 'tarde' || activeTurno === 'ambos') && (
               <div className="space-y-2 bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/80 dark:border-slate-800">
                 <div className="flex justify-between items-center text-xs">
                   <span className="font-extrabold text-slate-600 dark:text-slate-300">Entrega Tarde</span>
-                  <span className="font-mono text-lg font-black text-slate-950 dark:text-white">
-                    {currentFila.kgTarde || 0} kg
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <input 
+                      type="number"
+                      step="any"
+                      value={currentFila.kgTarde || ''}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        updateCurrentFilaField({ kgTarde: isNaN(v) ? 0 : Math.max(0, v) });
+                      }}
+                      placeholder="0"
+                      className="w-20 text-center bg-slate-50 dark:bg-slate-950 font-mono text-base font-black rounded-lg py-1 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    />
+                    <span className="text-xs font-bold text-slate-400">kg</span>
+                  </div>
                 </div>
-                {/* Tactile increment row */}
+                
+                {/* Clean 5-Button Row with ½ kg */}
                 <div className="grid grid-cols-5 gap-1.5">
                   <button 
                     type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ kgTarde: Math.max(0, (currentFila.kgTarde || 0) - 5) }); }}
-                    className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-extrabold text-xs active:scale-95 cursor-pointer transition-transform"
+                    onClick={() => adjustField('kgTarde', -1)}
+                    className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs active:scale-95 cursor-pointer transition-transform border border-slate-200/60 dark:border-slate-700"
                   >
-                    -5
+                    -1 kg
                   </button>
                   <button 
                     type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ kgTarde: Math.max(0, (currentFila.kgTarde || 0) - 1) }); }}
-                    className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-black text-sm active:scale-95 cursor-pointer transition-transform"
+                    onClick={() => adjustField('kgTarde', -0.5)}
+                    className="py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold text-xs active:scale-95 cursor-pointer transition-transform border border-slate-200/60 dark:border-slate-700"
                   >
-                    -1
+                    -½ kg
                   </button>
                   <button 
                     type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ kgTarde: (currentFila.kgTarde || 0) + 1 }); }}
-                    className="py-2.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-black text-sm active:scale-95 cursor-pointer transition-transform"
+                    onClick={() => adjustField('kgTarde', 0.5)}
+                    className="py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 font-black text-xs active:scale-95 cursor-pointer transition-transform border border-emerald-200/80 dark:border-emerald-800/60"
                   >
-                    +1
+                    +½ kg
                   </button>
                   <button 
                     type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ kgTarde: (currentFila.kgTarde || 0) + 5 }); }}
+                    onClick={() => adjustField('kgTarde', 1)}
+                    className="py-2.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 font-black text-xs active:scale-95 cursor-pointer transition-transform border border-emerald-300/80 dark:border-emerald-700/60"
+                  >
+                    +1 kg
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => adjustField('kgTarde', 5)}
                     className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs active:scale-95 cursor-pointer transition-transform shadow-xs"
                   >
-                    +5
-                  </button>
-                  <button 
-                    type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ kgTarde: (currentFila.kgTarde || 0) + 10 }); }}
-                    className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xs active:scale-95 cursor-pointer transition-transform shadow-xs"
-                  >
-                    +10
+                    +5 kg
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Medios Kilos and Cambios (Devoluciones) Row */}
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              {/* Paquetes de Medio Kilo */}
-              <div className="bg-teal-50/70 dark:bg-teal-950/30 p-2.5 rounded-xl border border-teal-200/70 dark:border-teal-900/40 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-teal-800 dark:text-teal-300 uppercase block">
-                    Paq. ½ kg
-                  </span>
-                  <span className="text-sm font-mono font-black text-teal-900 dark:text-teal-200">
-                    {currentFila.mediosKilos || 0} pq
-                  </span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ mediosKilos: Math.max(0, (currentFila.mediosKilos || 0) - 1) }); }}
-                    className="w-7 h-7 bg-white dark:bg-slate-800 rounded-lg text-xs font-black text-slate-700 dark:text-slate-300 flex items-center justify-center border border-teal-200 active:scale-90 cursor-pointer"
-                  >
-                    -
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ mediosKilos: (currentFila.mediosKilos || 0) + 1 }); }}
-                    className="w-7 h-7 bg-teal-600 text-white rounded-lg text-xs font-black flex items-center justify-center active:scale-90 cursor-pointer shadow-2xs"
-                  >
-                    +
-                  </button>
+            {/* Merma / Devolución Tortilla with direct 1/2 kg and clean button layout */}
+            <div className="space-y-2 bg-rose-50/70 dark:bg-rose-950/20 p-3 rounded-xl border border-rose-200/80 dark:border-rose-900/40">
+              <div className="flex justify-between items-center text-xs">
+                <span className="font-extrabold text-rose-800 dark:text-rose-300 uppercase tracking-wide">
+                  Merma / Cambios Tortilla (Kg)
+                </span>
+                <div className="flex items-center gap-2">
+                  <input 
+                    type="number"
+                    step="any"
+                    value={currentFila.cambios || ''}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value);
+                      updateCurrentFilaField({ cambios: isNaN(v) ? 0 : Math.max(0, v) });
+                    }}
+                    placeholder="0"
+                    className="w-20 text-center bg-white dark:bg-slate-950 font-mono text-base font-black rounded-lg py-1 border border-rose-300 dark:border-rose-800 text-rose-950 dark:text-rose-200 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                  />
+                  <span className="text-xs font-bold text-rose-600 dark:text-rose-400">kg</span>
                 </div>
               </div>
 
-              {/* Cambios / Merma Devuelta */}
-              <div className="bg-rose-50/70 dark:bg-rose-950/30 p-2.5 rounded-xl border border-rose-200/70 dark:border-rose-900/40 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-rose-800 dark:text-rose-300 uppercase block">
-                    Devuelto/Cambio
-                  </span>
-                  <span className="text-sm font-mono font-black text-rose-900 dark:text-rose-200">
-                    {currentFila.cambios || 0} kg
-                  </span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ cambios: Math.max(0, (currentFila.cambios || 0) - 1) }); }}
-                    className="w-7 h-7 bg-white dark:bg-slate-800 rounded-lg text-xs font-black text-slate-700 dark:text-slate-300 flex items-center justify-center border border-rose-200 active:scale-90 cursor-pointer"
-                  >
-                    -
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ cambios: (currentFila.cambios || 0) + 1 }); }}
-                    className="w-7 h-7 bg-rose-600 text-white rounded-lg text-xs font-black flex items-center justify-center active:scale-90 cursor-pointer shadow-2xs"
-                  >
-                    +
-                  </button>
-                </div>
+              {/* Clean 5-Button Row for Merma with ½ kg */}
+              <div className="grid grid-cols-5 gap-1.5">
+                <button 
+                  type="button"
+                  onClick={() => adjustField('cambios', -1)}
+                  className="py-2.5 rounded-xl bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-bold text-xs active:scale-95 cursor-pointer transition-transform border border-rose-200 dark:border-rose-900/60"
+                >
+                  -1 kg
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => adjustField('cambios', -0.5)}
+                  className="py-2.5 rounded-xl bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-bold text-xs active:scale-95 cursor-pointer transition-transform border border-rose-200 dark:border-rose-900/60"
+                >
+                  -½ kg
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => adjustField('cambios', 0.5)}
+                  className="py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 font-black text-xs active:scale-95 cursor-pointer transition-transform border border-rose-300/80 dark:border-rose-800"
+                >
+                  +½ kg
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => adjustField('cambios', 1)}
+                  className="py-2.5 rounded-xl bg-rose-200 hover:bg-rose-300 dark:bg-rose-900/60 text-rose-900 dark:text-rose-200 font-black text-xs active:scale-95 cursor-pointer transition-transform border border-rose-400/80 dark:border-rose-700"
+                >
+                  +1 kg
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => adjustField('cambios', 5)}
+                  className="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs active:scale-95 cursor-pointer transition-transform shadow-xs"
+                >
+                  +5 kg
+                </button>
               </div>
             </div>
           </div>
 
-          {/* SECTION B: COMPLEMENTARY PRODUCTS (FRIJOL, TOTOPOS, SALSAS) */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              Productos Complementarios
-            </h4>
-
-            {/* Frijol Row with Live Return Calculation */}
-            {(() => {
-              const entregadas = currentFila.frijol || 0;
-              const devueltas = currentFila.mermaFrijol || 0;
-              const netas = Math.max(0, entregadas - devueltas);
-              const pFrijol = currentFila.precioFrijolHistorico ?? config.precioFrijolDefault;
-              const subtotal = netas * pFrijol;
-
-              return (
-                <div className="bg-amber-50/70 dark:bg-amber-950/20 p-3.5 rounded-2xl border border-amber-200/80 dark:border-amber-900/40 space-y-2.5">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="font-extrabold text-amber-900 dark:text-amber-300 uppercase">
-                      Frijol (Bolsas)
-                    </span>
-                    <span className="font-mono font-black text-amber-900 dark:text-amber-300 text-sm">
-                      Neto: {netas} pz (${subtotal.toFixed(2)})
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    {/* Entregado */}
-                    <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-amber-200/60 dark:border-slate-800 flex items-center justify-between">
-                      <div>
-                        <span className="text-[9px] font-bold text-amber-800 dark:text-amber-400 uppercase block">Entregado</span>
-                        <span className="text-xs font-mono font-black text-slate-900 dark:text-white">{entregadas} pz</span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => { triggerHaptic(); updateCurrentFilaField({ frijol: Math.max(0, entregadas - 1) }); }}
-                          className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black text-xs flex items-center justify-center active:scale-95 cursor-pointer"
-                        >
-                          -
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { triggerHaptic(); updateCurrentFilaField({ frijol: entregadas + 1 }); }}
-                          className="w-7 h-7 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-black text-xs flex items-center justify-center active:scale-95 cursor-pointer shadow-2xs"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Devolución / Merma */}
-                    <div className="bg-white dark:bg-slate-900 p-2 rounded-xl border border-amber-200/60 dark:border-slate-800 flex items-center justify-between">
-                      <div>
-                        <span className="text-[9px] font-bold text-rose-600 dark:text-rose-400 uppercase block">Devolución</span>
-                        <span className="text-xs font-mono font-black text-rose-600 dark:text-rose-400">{devueltas} pz</span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => { triggerHaptic(); updateCurrentFilaField({ mermaFrijol: Math.max(0, devueltas - 1) }); }}
-                          className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black text-xs flex items-center justify-center active:scale-95 cursor-pointer"
-                        >
-                          -
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { triggerHaptic(); updateCurrentFilaField({ mermaFrijol: devueltas + 1 }); }}
-                          className="w-7 h-7 rounded-lg bg-rose-500 hover:bg-rose-600 text-white font-black text-xs flex items-center justify-center active:scale-95 cursor-pointer shadow-2xs"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Totopos & Salsas Row */}
-            <div className="grid grid-cols-2 gap-2">
-              {/* Totopos */}
-              <div className="bg-orange-50/60 dark:bg-orange-950/20 p-2.5 rounded-xl border border-orange-200/70 dark:border-orange-900/40 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-orange-800 dark:text-orange-300 uppercase block">Totopos</span>
-                  <span className="text-xs font-mono font-black text-orange-900 dark:text-orange-200">
-                    {currentFila.totopos || 0} pz
+          {/* SECTION B: MASA (Only shown if active for this store) */}
+          {activeProducts.includes('masa') && (
+            <div className="space-y-2 bg-yellow-50/70 dark:bg-yellow-950/20 p-3.5 rounded-2xl border border-yellow-200/80 dark:border-yellow-900/40">
+              <div className="flex justify-between items-center text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-extrabold text-yellow-900 dark:text-yellow-300 uppercase flex items-center gap-1">
+                    <span>🟡</span> Masa de Maíz (Kg)
+                  </span>
+                  <span className="text-[10px] font-bold bg-yellow-200/70 dark:bg-yellow-900/60 text-yellow-900 dark:text-yellow-200 px-2 py-0.5 rounded-md font-mono">
+                    ${precioMasa.toFixed(2)}/kg
                   </span>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ totopos: Math.max(0, (currentFila.totopos || 0) - 1) }); }}
-                    className="w-7 h-7 bg-white dark:bg-slate-800 rounded-lg text-xs font-black text-slate-700 dark:text-slate-300 flex items-center justify-center border border-orange-200 active:scale-90 cursor-pointer"
-                  >
-                    -
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ totopos: (currentFila.totopos || 0) + 1 }); }}
-                    className="w-7 h-7 bg-orange-500 text-white rounded-lg text-xs font-black flex items-center justify-center active:scale-90 cursor-pointer shadow-2xs"
-                  >
-                    +
-                  </button>
+                <div className="flex items-center gap-2">
+                  <input 
+                    type="number"
+                    step="any"
+                    value={currentFila.kgMasa || ''}
+                    onChange={(e) => {
+                      const v = parseFloat(e.target.value);
+                      updateCurrentFilaField({ kgMasa: isNaN(v) ? 0 : Math.max(0, v) });
+                    }}
+                    placeholder="0"
+                    className="w-20 text-center bg-white dark:bg-slate-950 font-mono text-base font-black rounded-lg py-1 border border-yellow-300 dark:border-yellow-800 text-yellow-950 dark:text-yellow-200 focus:outline-none focus:ring-1 focus:ring-yellow-500"
+                  />
+                  <span className="text-xs font-bold text-yellow-800 dark:text-yellow-400">kg</span>
                 </div>
               </div>
+
+              {/* Clean 5-Button Row for Masa with ½ kg */}
+              <div className="grid grid-cols-5 gap-1.5">
+                <button 
+                  type="button"
+                  onClick={() => adjustField('kgMasa', -1)}
+                  className="py-2.5 rounded-xl bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-bold text-xs active:scale-95 cursor-pointer transition-transform border border-yellow-200 dark:border-yellow-900/60"
+                >
+                  -1 kg
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => adjustField('kgMasa', -0.5)}
+                  className="py-2.5 rounded-xl bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-bold text-xs active:scale-95 cursor-pointer transition-transform border border-yellow-200 dark:border-yellow-900/60"
+                >
+                  -½ kg
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => adjustField('kgMasa', 0.5)}
+                  className="py-2.5 rounded-xl bg-yellow-100 hover:bg-yellow-200 dark:bg-yellow-950/60 text-yellow-900 dark:text-yellow-200 font-black text-xs active:scale-95 cursor-pointer transition-transform border border-yellow-300/80 dark:border-yellow-800"
+                >
+                  +½ kg
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => adjustField('kgMasa', 1)}
+                  className="py-2.5 rounded-xl bg-yellow-200 hover:bg-yellow-300 dark:bg-yellow-900/60 text-yellow-950 dark:text-yellow-100 font-black text-xs active:scale-95 cursor-pointer transition-transform border border-yellow-400/80 dark:border-yellow-700"
+                >
+                  +1 kg
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => adjustField('kgMasa', 5)}
+                  className="py-2.5 rounded-xl bg-yellow-600 hover:bg-yellow-500 text-white font-black text-xs active:scale-95 cursor-pointer transition-transform shadow-xs"
+                >
+                  +5 kg
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION C: FRIJOL (Only shown if active for this store) */}
+          {activeProducts.includes('frijol') && (() => {
+            const entregadas = currentFila.frijol || 0;
+            const devueltas = currentFila.mermaFrijol || 0;
+            const netas = Math.max(0, entregadas - devueltas);
+            const subtotal = netas * precioFrijol;
+
+            return (
+              <div className="bg-amber-50/70 dark:bg-amber-950/20 p-3.5 rounded-2xl border border-amber-200/80 dark:border-amber-900/40 space-y-3">
+                <div className="flex justify-between items-center text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-extrabold text-amber-900 dark:text-amber-300 uppercase flex items-center gap-1">
+                      <span>🫘</span> Frijol (Bolsas)
+                    </span>
+                    <span className="text-[10px] font-bold bg-amber-200/70 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 px-2 py-0.5 rounded-md font-mono">
+                      ${precioFrijol.toFixed(2)}/pz
+                    </span>
+                  </div>
+                  <span className="font-mono font-black text-amber-950 dark:text-amber-200 text-sm">
+                    Neto: {netas} pz (${subtotal.toFixed(2)})
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {/* Entregado */}
+                  <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-amber-200/60 dark:border-slate-800 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-bold text-amber-800 dark:text-amber-400 uppercase block">Entregadas</span>
+                      <span className="text-sm font-mono font-black text-slate-900 dark:text-white">{entregadas} pz</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => adjustField('frijol', -1)}
+                        className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black text-sm flex items-center justify-center active:scale-95 cursor-pointer"
+                      >
+                        -1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustField('frijol', 1)}
+                        className="w-8 h-8 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-black text-sm flex items-center justify-center active:scale-95 cursor-pointer shadow-2xs"
+                      >
+                        +1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustField('frijol', 5)}
+                        className="px-2 h-8 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 font-black text-xs flex items-center justify-center active:scale-95 cursor-pointer"
+                      >
+                        +5
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Devolución / Merma */}
+                  <div className="bg-white dark:bg-slate-900 p-2.5 rounded-xl border border-rose-200/60 dark:border-slate-800 flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 uppercase block">Devolución</span>
+                      <span className="text-sm font-mono font-black text-rose-600 dark:text-rose-400">{devueltas} pz</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => adjustField('mermaFrijol', -1)}
+                        className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-black text-sm flex items-center justify-center active:scale-95 cursor-pointer"
+                      >
+                        -1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustField('mermaFrijol', 1)}
+                        className="w-8 h-8 rounded-lg bg-rose-500 hover:bg-rose-600 text-white font-black text-sm flex items-center justify-center active:scale-95 cursor-pointer shadow-2xs"
+                      >
+                        +1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => adjustField('mermaFrijol', 5)}
+                        className="px-2 h-8 rounded-lg bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 font-black text-xs flex items-center justify-center active:scale-95 cursor-pointer"
+                      >
+                        +5
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* SECTION D: TOTOPOS, SALSAS, OTROS (Only shown if active for this store) */}
+          {(activeProducts.includes('totopos') || activeProducts.includes('salsas') || activeProducts.includes('otros')) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {/* Totopos */}
+              {activeProducts.includes('totopos') && (
+                <div className="bg-orange-50/60 dark:bg-orange-950/20 p-2.5 rounded-xl border border-orange-200/70 dark:border-orange-900/40 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-bold text-orange-800 dark:text-orange-300 uppercase block">
+                      🍟 Totopos (${(config.precioTotoposDefault || 30).toFixed(0)})
+                    </span>
+                    <span className="text-sm font-mono font-black text-orange-950 dark:text-orange-200">
+                      {currentFila.totopos || 0} pz
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => adjustField('totopos', -1)}
+                      className="w-8 h-8 bg-white dark:bg-slate-800 rounded-lg text-xs font-black text-slate-700 dark:text-slate-300 flex items-center justify-center border border-orange-200 active:scale-90 cursor-pointer"
+                    >
+                      -1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => adjustField('totopos', 1)}
+                      className="w-8 h-8 bg-orange-500 text-white rounded-lg text-xs font-black flex items-center justify-center active:scale-90 cursor-pointer shadow-2xs"
+                    >
+                      +1
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Salsas */}
-              <div className="bg-red-50/60 dark:bg-red-950/20 p-2.5 rounded-xl border border-red-200/70 dark:border-red-900/40 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-bold text-red-800 dark:text-red-300 uppercase block">Salsas</span>
-                  <span className="text-xs font-mono font-black text-red-900 dark:text-red-200">
-                    {currentFila.salsas || 0} pz
-                  </span>
+              {activeProducts.includes('salsas') && (
+                <div className="bg-red-50/60 dark:bg-red-950/20 p-2.5 rounded-xl border border-red-200/70 dark:border-red-900/40 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-bold text-red-800 dark:text-red-300 uppercase block">
+                      🌶️ Salsas (${(config.precioSalsasDefault || 20).toFixed(0)})
+                    </span>
+                    <span className="text-sm font-mono font-black text-red-950 dark:text-red-200">
+                      {currentFila.salsas || 0} pz
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => adjustField('salsas', -1)}
+                      className="w-8 h-8 bg-white dark:bg-slate-800 rounded-lg text-xs font-black text-slate-700 dark:text-slate-300 flex items-center justify-center border border-red-200 active:scale-90 cursor-pointer"
+                    >
+                      -1
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => adjustField('salsas', 1)}
+                      className="w-8 h-8 bg-red-500 text-white rounded-lg text-xs font-black flex items-center justify-center active:scale-90 cursor-pointer shadow-2xs"
+                    >
+                      +1
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ salsas: Math.max(0, (currentFila.salsas || 0) - 1) }); }}
-                    className="w-7 h-7 bg-white dark:bg-slate-800 rounded-lg text-xs font-black text-slate-700 dark:text-slate-300 flex items-center justify-center border border-red-200 active:scale-90 cursor-pointer"
-                  >
-                    -
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { triggerHaptic(); updateCurrentFilaField({ salsas: (currentFila.salsas || 0) + 1 }); }}
-                    className="w-7 h-7 bg-red-500 text-white rounded-lg text-xs font-black flex items-center justify-center active:scale-90 cursor-pointer shadow-2xs"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
+              )}
 
-          {/* SECTION C: 1-TOUCH COBRANZA (GIANT BUTTONS) */}
-          <div className="bg-slate-900 text-white p-4.5 rounded-2xl space-y-3.5 shadow-lg">
+              {/* Otros / Extras en pesos */}
+              {activeProducts.includes('otros') && (
+                <div className="bg-blue-50/60 dark:bg-blue-950/20 p-2.5 rounded-xl border border-blue-200/70 dark:border-blue-900/40 flex items-center justify-between col-span-1 sm:col-span-2">
+                  <div>
+                    <span className="text-[10px] font-bold text-blue-800 dark:text-blue-300 uppercase block">
+                      ➕ Extras / Otros (Pesos)
+                    </span>
+                    <span className="text-xs text-blue-600 dark:text-blue-400">Cargo adicional</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-400">$</span>
+                    <input 
+                      type="number"
+                      step="any"
+                      value={currentFila.otros || ''}
+                      onChange={(e) => {
+                        const v = parseFloat(e.target.value);
+                        updateCurrentFilaField({ otros: isNaN(v) ? 0 : Math.max(0, v) });
+                      }}
+                      placeholder="0.00"
+                      className="w-24 text-right bg-white dark:bg-slate-950 font-mono text-sm font-black rounded-lg py-1 px-2 border border-blue-300 dark:border-blue-800 text-blue-950 dark:text-blue-200 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SECTION E: 1-TOUCH COBRANZA (CLEAN & PROMINENT) */}
+          <div className="bg-slate-900 text-white p-4 sm:p-4.5 rounded-2xl space-y-3 shadow-lg">
             <div className="flex justify-between items-center">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wide">
                 Total Venta de Hoy:
@@ -945,7 +1268,7 @@ export default function ModoRepartidorExpress({
               </div>
             </div>
 
-            {/* Giant 1-Touch Buttons */}
+            {/* 1-Touch Buttons */}
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
@@ -967,7 +1290,7 @@ export default function ModoRepartidorExpress({
             </div>
 
             {/* Quick Partial Payment Input */}
-            <div className="flex items-center gap-2 pt-1">
+            <div className="flex items-center gap-2 pt-0.5">
               <span className="text-[11px] text-slate-400 font-bold shrink-0">Otro monto:</span>
               <div className="relative flex-1">
                 <span className="absolute left-3 top-2 text-slate-400 font-bold text-xs">$</span>
@@ -996,8 +1319,8 @@ export default function ModoRepartidorExpress({
             )}
           </div>
 
-          {/* SECTION D: INCIDENTS / QUICK NOTES */}
-          <div className="space-y-2">
+          {/* SECTION F: INCIDENTS / QUICK NOTES */}
+          <div className="space-y-1.5 pt-1">
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide block">
               Incidencia / Nota Rápida
             </span>
@@ -1015,7 +1338,7 @@ export default function ModoRepartidorExpress({
             </div>
 
             {currentFila.notas && (
-              <p className="text-xs bg-slate-50 dark:bg-slate-950 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-medium">
+              <p className="text-xs bg-slate-50 dark:bg-slate-950 p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-medium">
                 <strong>Nota:</strong> {currentFila.notas}
               </p>
             )}
@@ -1033,7 +1356,7 @@ export default function ModoRepartidorExpress({
             type="button"
             onClick={handlePrevStore}
             disabled={isFirstStore}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold p-4 rounded-2xl disabled:opacity-30 shadow-md active:scale-95 cursor-pointer shrink-0"
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-bold p-3.5 sm:p-4 rounded-2xl disabled:opacity-30 shadow-md active:scale-95 cursor-pointer shrink-0"
             title="Tienda anterior"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -1043,7 +1366,7 @@ export default function ModoRepartidorExpress({
           <button
             type="button"
             onClick={handleNextStore}
-            className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-black py-4 px-5 rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-emerald-950/30 active:scale-[0.98] transition-transform cursor-pointer text-sm sm:text-base select-none"
+            className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-black py-3.5 sm:py-4 px-5 rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-emerald-950/30 active:scale-[0.98] transition-transform cursor-pointer text-sm sm:text-base select-none"
           >
             <span>{isLastStore ? 'Guardar Última Tienda' : 'Guardar y Siguiente Tienda'}</span>
             <ArrowRight className="w-5 h-5 stroke-[2.5]" />
@@ -1102,8 +1425,21 @@ export default function ModoRepartidorExpress({
                 {filteredStoresForJump.map((f, idx) => {
                   const originalIndex = filas.findIndex(item => item.tiendaId === f.tiendaId);
                   const isCurrent = originalIndex === activeStoreIndex;
-                  const rowTotals = calcularTotalesFila(f, config.precioFrijolDefault, config.precioTotoposDefault, config.precioSalsasDefault);
-                  const isDelivered = (f.kgManana + f.kgTarde + f.frijol + (f.totopos || 0) + (f.salsas || 0)) > 0;
+                  const rowTotals = calcularTotalesFila(
+                    f, 
+                    config.precioFrijolDefault, 
+                    config.precioTotoposDefault, 
+                    config.precioSalsasDefault,
+                    config.precioMasaDefault
+                  );
+                  const isDelivered = (
+                    (f.kgManana || 0) + 
+                    (f.kgTarde || 0) + 
+                    (f.kgMasa || 0) + 
+                    (f.frijol || 0) + 
+                    (f.totopos || 0) + 
+                    (f.salsas || 0)
+                  ) > 0;
 
                   return (
                     <button

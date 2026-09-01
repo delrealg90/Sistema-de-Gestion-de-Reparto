@@ -530,6 +530,8 @@ export async function forceSyncDatabase(
   }
 }
 
+export { performDeepIntegrityCheck, reconcileIntegrityDifferences } from '../utils/integrity';
+
 // 4. Firebase Authentication Helpers
 
 /**
