@@ -146,7 +146,7 @@ export default function App() {
     { id: 'tiendas' as const, label: 'Clientes', Icon: Store, roles: ['administrador'] },
   ];
 
-  const userRole = user?.isGuest ? 'administrador' : (user?.role || 'repartidor');
+  const userRole = user?.isGuest ? 'repartidor' : (user?.role || 'repartidor');
   const visibleTabs = allTabs.filter(tab => tab.roles.includes(userRole));
 
   // Determine which sub-tabs are visible for the user's role
@@ -229,7 +229,7 @@ export default function App() {
       }
     }
 
-    const userRole = u.isGuest ? 'administrador' : u.role;
+    const userRole = u.isGuest ? 'repartidor' : u.role;
     if (userRole === 'repartidor') {
       setActiveTab('reparto');
       setRepartoSubTab('sheet');
@@ -393,10 +393,11 @@ export default function App() {
           const profile = await getUserProfile(firebaseUser.uid);
           const activeAccount: UserAccount = profile || {
             uid: firebaseUser.uid,
-            userId: firebaseUser.uid,
+            tenantId: '', // Default for legacy/guest
             email: firebaseUser.email || '',
             nombre: firebaseUser.displayName || 'Usuario de Google',
             role: 'administrador',
+            status: 'activo',
             tortilleria: 'Mi Tortillería de Reparto',
             pin: Math.floor(1000 + Math.random() * 9000).toString(),
             photoURL: firebaseUser.photoURL || '',

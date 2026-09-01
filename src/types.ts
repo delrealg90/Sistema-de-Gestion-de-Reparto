@@ -78,20 +78,32 @@ export interface ConfigGeneral {
 
 export type UserRole = 'administrador' | 'repartidor' | 'produccion' | 'cajero';
 
+export interface Tenant {
+  id: string;
+  nombre: string;
+  propietarioUid: string;
+  estado: 'activo' | 'suspendido' | 'prueba';
+  createdAt: string;
+  updatedAt: string;
+  plan?: string;
+  trialEndsAt?: string;
+}
+
 export interface UserAccount {
-  uid?: string;
-  userId?: string;
+  uid: string;
+  tenantId: string;
   email: string;
   nombre: string;
   role: UserRole;
-  tortilleria: string;
-  pin: string;
+  status: 'activo' | 'inactivo';
+  tortilleria: string; // Nombre del negocio para compatibilidad
+  pin: string; // PIN de acceso rápido (texto plano temporalmente por compatibilidad)
   photoURL?: string;
   authProvider?: string;
-  passwordHash?: string;
   isGuest?: boolean;
   lastLoginAt?: string;
-  createdAt?: string;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export type IntegrityStatus = 'MATCH' | 'HASH_MISMATCH' | 'MISSING_IN_FIRESTORE' | 'MISSING_IN_LOCAL';

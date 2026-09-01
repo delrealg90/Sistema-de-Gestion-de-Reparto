@@ -18,6 +18,19 @@ service cloud.firestore {
       return resource.data;
     }
 
+    // SaaS Multi-tenant Helpers
+    function getProfile() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+    }
+
+    function isOwner(tenantId) {
+      return isSignedIn() && get(/databases/$(database)/documents/tenants/$(tenantId)).data.propietarioUid == request.auth.uid;
+    }
+
+    function hasRole(role) {
+      return isSignedIn() && getProfile().role == role;
+    }
+
     // Pillar 3: Path Variable Hardening (ID Poisoning Guard)
     function isValidId(id) {
       return id is string 

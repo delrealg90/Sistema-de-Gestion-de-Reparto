@@ -115,7 +115,7 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
       costoUnitario: Number(costo),
       total: totalCalculado,
       tipo,
-      comprador: user?.nombre || 'Administrador'
+      comprador: user?.nombre || 'Usuario'
     };
 
     // Update local list
@@ -130,8 +130,8 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
     const newAuditLog = {
       id: 'audit-' + Date.now(),
       fecha: new Date().toISOString(),
-      usuario: user?.nombre || 'Administrador',
-      rol: user?.role || 'administrador',
+      usuario: user?.nombre || 'Usuario',
+      rol: user?.role || 'repartidor',
       evento: 'REGISTRO_COMPRA',
       descripcion: `Se registró compra de ${cantidad} ${producto} a ${proveedor} por un total de $${totalCalculado.toFixed(2)} (${tipo}).`,
       metadata: nuevaCompra

@@ -31,7 +31,7 @@ import {
   query,
   where
 } from 'firebase/firestore';
-import { Tienda, RepartoDia, ConfigGeneral, UserAccount } from '../types';
+import { Tienda, RepartoDia, ConfigGeneral, UserAccount, Tenant } from '../types';
 
 const firebaseConfig = {
   apiKey: "AIzaSyA6bBWBxariNMernRU4jXNOhLfbponQR84",
@@ -564,13 +564,57 @@ export async function getUserProfile(uid: string): Promise<UserAccount | null> {
     const userDocRef = doc(db, 'usuarios', uid);
     const docSnap = await getDoc(userDocRef);
     if (docSnap.exists()) {
-      return { ...docSnap.data(), uid, userId: uid } as UserAccount;
+      const data = docSnap.data();
+      return {
+        ...data,
+        uid,
+        status: data.status || 'activo',
+        role: data.role || 'repartidor' // Default role is safer than administrator
+      } as UserAccount;
     }
     return null;
   } catch (err) {
     console.warn("Could not fetch user profile for " + uid, err);
     return null;
   }
+}
+
+/**
+ * Fetch tenant information from Firestore
+ */
+export async function getTenant(tenantId: string): Promise<Tenant | null> {
+  try {
+    const tenantDocRef = doc(db, 'tenants', tenantId);
+    const docSnap = await getDoc(tenantDocRef);
+    if (docSnap.exists()) {
+      return docSnap.data() as Tenant;
+    }
+    return null;
+  } catch (err) {
+    console.warn("Could not fetch tenant " + tenantId, err);
+    return null;
+  }
+}
+
+/**
+ * Create a new Tenant / Company entity
+ */
+export async function createTenant(nombre: string, propietarioUid: string): Promise<string> {
+  const tenantId = 't-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9);
+  const tenantDocRef = doc(db, 'tenants', tenantId);
+  const now = new Date().toISOString();
+
+  const tenantData: Tenant = {
+    id: tenantId,
+    nombre: nombre.trim() || 'Mi Negocio',
+    propietarioUid,
+    estado: 'prueba',
+    createdAt: now,
+    updatedAt: now
+  };
+
+  await setDoc(tenantDocRef, tenantData);
+  return tenantId;
 }
 
 /**
@@ -582,42 +626,41 @@ export async function checkAuthRedirectResult(): Promise<UserAccount | null> {
     const result = await getRedirectResult(activeAuth);
     if (result && result.user) {
       const user = result.user;
-      const userDocRef = doc(db, 'usuarios', user.uid);
-      let existingProfile: any = null;
-      try {
-        const docSnap = await getDoc(userDocRef);
-        if (docSnap.exists()) {
-          existingProfile = docSnap.data();
-        }
-      } catch (e) {
-        console.warn("Could not read user profile from Firestore:", e);
+
+      // Attempt to load existing profile
+      let profile = await getUserProfile(user.uid);
+
+      if (!profile) {
+        // Registration via Google - Atomic Flow
+        const tenantId = await createTenant('Mi Negocio', user.uid);
+        const now = new Date().toISOString();
+
+        profile = {
+          uid: user.uid,
+          tenantId,
+          email: user.email || '',
+          nombre: user.displayName || 'Usuario de Google',
+          role: 'administrador', // First user is owner
+          status: 'activo',
+          tortilleria: 'Mi Negocio',
+          pin: Math.floor(1000 + Math.random() * 9000).toString(),
+          photoURL: user.photoURL || '',
+          authProvider: 'google.com',
+          lastLoginAt: now,
+          createdAt: now,
+        };
+
+        await setDoc(doc(db, 'usuarios', user.uid), profile);
+      } else {
+        // Update last login
+        await setDoc(doc(db, 'usuarios', user.uid), {
+          lastLoginAt: new Date().toISOString(),
+          authProvider: 'google.com'
+        }, { merge: true });
+        profile.lastLoginAt = new Date().toISOString();
       }
 
-      const pin = existingProfile?.pin || Math.floor(1000 + Math.random() * 9000).toString();
-      const resolvedName = user.displayName || existingProfile?.nombre || user.email?.split('@')[0] || 'Usuario de Google';
-      const resolvedPhoto = user.photoURL || existingProfile?.photoURL || '';
-
-      const fullProfile: UserAccount = {
-        uid: user.uid,
-        userId: user.uid,
-        email: user.email || existingProfile?.email || '',
-        nombre: resolvedName,
-        role: existingProfile?.role || 'administrador',
-        tortilleria: existingProfile?.tortilleria || 'Mi Tortillería de Reparto',
-        pin,
-        photoURL: resolvedPhoto,
-        authProvider: 'google.com',
-        lastLoginAt: new Date().toISOString(),
-        createdAt: existingProfile?.createdAt || new Date().toISOString(),
-      };
-
-      try {
-        await setDoc(userDocRef, fullProfile, { merge: true });
-      } catch (err) {
-        console.warn("Could not persist user to Firestore:", err);
-      }
-
-      return fullProfile;
+      return profile;
     }
     return null;
   } catch (error) {
@@ -627,7 +670,7 @@ export async function checkAuthRedirectResult(): Promise<UserAccount | null> {
 }
 
 /**
- * Register a new user profile with Email and Password
+ * Register a new user profile with Email and Password (and create new Tenant)
  */
 export async function registerWithEmail(email: string, password: string, nombre: string, tortilleria: string): Promise<UserAccount> {
   try {
@@ -635,24 +678,27 @@ export async function registerWithEmail(email: string, password: string, nombre:
     const userCredential = await createUserWithEmailAndPassword(activeAuth, email.trim(), password);
     const user = userCredential.user;
     
-    // Generate a random 4-digit PIN for fast mobile logins
-    const pin = Math.floor(1000 + Math.random() * 9000).toString();
+    // 1. Create the Company (Tenant)
+    const tenantId = await createTenant(tortilleria, user.uid);
     
+    // 2. Create the User Account
+    const now = new Date().toISOString();
     const userProfile: UserAccount = {
       uid: user.uid,
-      userId: user.uid,
+      tenantId,
       email: user.email || email.trim(),
       nombre: nombre.trim(),
       role: 'administrador', // Registered business owner is administrator
+      status: 'activo',
       tortilleria: tortilleria.trim(),
-      pin,
+      pin: Math.floor(1000 + Math.random() * 9000).toString(),
       photoURL: user.photoURL || '',
       authProvider: 'password',
-      lastLoginAt: new Date().toISOString(),
-      createdAt: new Date().toISOString()
+      lastLoginAt: now,
+      createdAt: now
     };
     
-    // Write user profile to the "usuarios" collection in Firestore
+    // Write user profile to Firestore
     const userDocRef = doc(db, 'usuarios', user.uid);
     await setDoc(userDocRef, userProfile);
     
@@ -673,45 +719,23 @@ export async function loginWithEmail(email: string, password: string): Promise<U
     const user = userCredential.user;
     
     // Fetch profile from Firestore
-    const userDocRef = doc(db, 'usuarios', user.uid);
-    const docSnap = await getDoc(userDocRef);
+    const profile = await getUserProfile(user.uid);
     
-    if (docSnap.exists()) {
-      const data = docSnap.data();
-      const updated: UserAccount = {
-        ...data,
-        uid: user.uid,
-        userId: user.uid,
-        email: user.email || data.email,
-        nombre: data.nombre || 'Usuario',
-        role: data.role || 'administrador',
-        tortilleria: data.tortilleria || 'Mi Tortillería',
-        pin: data.pin || '1234',
-        photoURL: user.photoURL || data.photoURL || '',
-        authProvider: 'password',
-        lastLoginAt: new Date().toISOString()
-      };
+    if (profile) {
+      if (profile.status === 'inactivo') {
+        await signOut(activeAuth);
+        throw new Error('Tu cuenta está desactivada. Contacta al administrador.');
+      }
+
       // update last login
-      setDoc(userDocRef, { lastLoginAt: updated.lastLoginAt }, { merge: true }).catch(console.warn);
-      return updated;
+      const now = new Date().toISOString();
+      setDoc(doc(db, 'usuarios', user.uid), { lastLoginAt: now }, { merge: true }).catch(console.warn);
+      profile.lastLoginAt = now;
+      return profile;
     } else {
-      // Fallback if document does not exist yet (e.g. if created elsewhere or auth exists but no doc)
-      const pin = Math.floor(1000 + Math.random() * 9000).toString();
-      const fallbackProfile: UserAccount = {
-        uid: user.uid,
-        userId: user.uid,
-        email: user.email || email.trim(),
-        nombre: user.displayName || 'Usuario',
-        role: 'administrador',
-        tortilleria: 'Mi Tortillería',
-        pin,
-        photoURL: user.photoURL || '',
-        authProvider: 'password',
-        lastLoginAt: new Date().toISOString(),
-        createdAt: new Date().toISOString()
-      };
-      await setDoc(userDocRef, fallbackProfile);
-      return fallbackProfile;
+      // Fallback only for legacy users during migration if they have Auth but no Doc
+      // In a strict SaaS this should probably throw or force profile completion
+      throw new Error('Perfil de usuario no encontrado. Contacta a soporte.');
     }
   } catch (error) {
     console.error("Error in loginWithEmail:", error);
@@ -720,7 +744,7 @@ export async function loginWithEmail(email: string, password: string): Promise<U
 }
 
 /**
- * Sign in or sign up with Google Sign-In
+ * Sign in or sign up with Google Sign-In (SaaS Multi-tenant flow)
  */
 export async function loginWithGoogle(): Promise<UserAccount> {
   try {
@@ -728,89 +752,43 @@ export async function loginWithGoogle(): Promise<UserAccount> {
     const provider = new GoogleAuthProvider();
     provider.addScope('email');
     provider.addScope('profile');
-    // Ensure select_account prompt is active to allow selecting or switching accounts seamlessly without forced re-registration
     provider.setCustomParameters({ prompt: 'select_account' });
     
-    // Configure standard popup login
     const userCredential = await signInWithPopup(authInstance, provider);
     const user = userCredential.user;
-    const cleanEmail = (user.email || '').trim().toLowerCase();
-    
-    // Check if user document already exists by UID
-    const userDocRef = doc(db, 'usuarios', user.uid);
-    let existingProfile: any = null;
-    try {
-      const docSnap = await getDoc(userDocRef);
-      if (docSnap.exists()) {
-        existingProfile = docSnap.data();
-      } else if (cleanEmail) {
-        // Look up by matching email (in case the account was registered with email/password or direct access)
-        const q = query(collection(db, 'usuarios'), where('email', '==', cleanEmail));
-        const querySnap = await getDocs(q);
-        if (!querySnap.empty) {
-          existingProfile = querySnap.docs[0].data();
-        }
-      }
-    } catch (e) {
-      console.warn("Could not read user profile from Firestore:", e);
-    }
 
-    // Check local storage cached accounts if profile is not found in Firestore
-    if (!existingProfile && typeof localStorage !== 'undefined') {
-      try {
-        const rawAccounts = localStorage.getItem('t_control_accounts');
-        if (rawAccounts) {
-          const accounts: UserAccount[] = JSON.parse(rawAccounts);
-          const match = accounts.find(a => a.email.toLowerCase() === cleanEmail);
-          if (match) {
-            existingProfile = match;
-          }
-        }
-      } catch (e) {
-        console.warn("Error reading cached accounts:", e);
-      }
-    }
+    // Check if user profile exists
+    let profile = await getUserProfile(user.uid);
+    
+    if (!profile) {
+      // New User from Google -> Create new Tenant
+      const tenantId = await createTenant('Mi Negocio', user.uid);
+      const now = new Date().toISOString();
 
-    // Check local config for configured tortilleria name
-    let localTortilleria = '';
-    if (typeof localStorage !== 'undefined') {
-      try {
-        const rawCfg = localStorage.getItem('tortilla_reparto_config');
-        if (rawCfg) {
-          const parsedCfg = JSON.parse(rawCfg);
-          if (parsedCfg.nombreTortilleria && parsedCfg.nombreTortilleria !== 'Tortillería') {
-            localTortilleria = parsedCfg.nombreTortilleria;
-          }
-        }
-      } catch (e) {}
-    }
-    
-    const pin = existingProfile?.pin || Math.floor(1000 + Math.random() * 9000).toString();
-    const resolvedName = existingProfile?.nombre || user.displayName || cleanEmail.split('@')[0] || 'Usuario de Google';
-    const resolvedTortilleria = existingProfile?.tortilleria || localTortilleria || 'Mi Tortillería';
-    const resolvedPhoto = user.photoURL || existingProfile?.photoURL || '';
-    
-    const fullProfile: UserAccount = {
-      uid: user.uid,
-      userId: user.uid,
-      email: cleanEmail || user.email || existingProfile?.email || '',
-      nombre: resolvedName,
-      role: existingProfile?.role || 'administrador',
-      tortilleria: resolvedTortilleria,
-      pin,
-      photoURL: resolvedPhoto,
-      authProvider: 'google.com',
-      lastLoginAt: new Date().toISOString(),
-      createdAt: existingProfile?.createdAt || new Date().toISOString(),
-    };
+      profile = {
+        uid: user.uid,
+        tenantId,
+        email: user.email || '',
+        nombre: user.displayName || 'Usuario Google',
+        role: 'administrador',
+        status: 'activo',
+        tortilleria: 'Mi Negocio',
+        pin: Math.floor(1000 + Math.random() * 9000).toString(),
+        photoURL: user.photoURL || '',
+        authProvider: 'google.com',
+        lastLoginAt: now,
+        createdAt: now,
+      };
 
-    try {
-      await setDoc(userDocRef, fullProfile, { merge: true });
-    } catch (err) {
-      console.warn("Could not persist user to Firestore:", err);
+      await setDoc(doc(db, 'usuarios', user.uid), profile);
+    } else {
+      // Existing User -> Update login
+      const now = new Date().toISOString();
+      await setDoc(doc(db, 'usuarios', user.uid), { lastLoginAt: now }, { merge: true });
+      profile.lastLoginAt = now;
     }
     
-    return fullProfile;
+    return profile;
   } catch (error) {
     console.error("Error in loginWithGoogle:", error);
     throw error;
@@ -847,92 +825,15 @@ export async function reauthenticateWithGoogle(): Promise<UserAccount> {
 
 /**
  * Direct Google account registration / login
- * Seamless fallback when the browser or iframe blocks OAuth popups (e.g. auth/popup-blocked or auth/unauthorized-domain)
+ * @deprecated ELIMINADO POR SEGURIDAD. Usa loginWithGoogle() en su lugar.
  */
 export async function loginOrRegisterGoogleDirect(
   googleEmail: string,
   nombre?: string,
   tortilleria?: string
 ): Promise<UserAccount> {
-  const cleanEmail = googleEmail.trim().toLowerCase();
-  const safeId = cleanEmail.replace(/[^a-zA-Z0-9]/g, '_');
-  const userDocRef = doc(db, 'usuarios', safeId);
-  
-  let existingProfile: any = null;
-  let docRefToUse = userDocRef;
-
-  try {
-    const docSnap = await getDoc(userDocRef);
-    if (docSnap.exists()) {
-      existingProfile = docSnap.data();
-    } else {
-      // Check if user already exists under another document ID with matching email
-      const q = query(collection(db, 'usuarios'), where('email', '==', cleanEmail));
-      const querySnap = await getDocs(q);
-      if (!querySnap.empty) {
-        existingProfile = querySnap.docs[0].data();
-        docRefToUse = querySnap.docs[0].ref;
-      }
-    }
-  } catch (e) {
-    console.warn("Could not check existing profile in Firestore:", e);
-  }
-
-  // Also check local storage cached accounts
-  if (!existingProfile && typeof localStorage !== 'undefined') {
-    try {
-      const rawAccounts = localStorage.getItem('t_control_accounts');
-      if (rawAccounts) {
-        const accounts: UserAccount[] = JSON.parse(rawAccounts);
-        const match = accounts.find(a => a.email.toLowerCase() === cleanEmail);
-        if (match) {
-          existingProfile = match;
-        }
-      }
-    } catch (e) {
-      console.warn("Error reading cached accounts:", e);
-    }
-  }
-
-  // Fallback for tortilleria name from local config if available
-  let localTortilleria = '';
-  if (typeof localStorage !== 'undefined') {
-    try {
-      const rawCfg = localStorage.getItem('tortilla_reparto_config');
-      if (rawCfg) {
-        const parsedCfg = JSON.parse(rawCfg);
-        if (parsedCfg.nombreTortilleria && parsedCfg.nombreTortilleria !== 'Tortillería') {
-          localTortilleria = parsedCfg.nombreTortilleria;
-        }
-      }
-    } catch (e) {}
-  }
-
-  const pin = existingProfile?.pin || Math.floor(1000 + Math.random() * 9000).toString();
-  const resolvedNombre = existingProfile?.nombre || (nombre && nombre.trim()) || cleanEmail.split('@')[0] || 'Usuario Google';
-  const resolvedTortilleria = existingProfile?.tortilleria || (tortilleria && tortilleria.trim()) || localTortilleria || 'Mi Tortillería';
-
-  const fullProfile: UserAccount = {
-    uid: existingProfile?.uid || safeId,
-    userId: existingProfile?.userId || existingProfile?.uid || safeId,
-    email: cleanEmail,
-    nombre: resolvedNombre,
-    role: existingProfile?.role || 'administrador',
-    tortilleria: resolvedTortilleria,
-    pin,
-    photoURL: existingProfile?.photoURL || '',
-    authProvider: existingProfile?.authProvider || 'google.com',
-    lastLoginAt: new Date().toISOString(),
-    createdAt: existingProfile?.createdAt || new Date().toISOString(),
-  };
-
-  try {
-    await setDoc(docRefToUse, fullProfile, { merge: true });
-  } catch (err) {
-    console.warn("Could not save Google profile to Firestore:", err);
-  }
-
-  return fullProfile;
+  console.error("loginOrRegisterGoogleDirect ha sido eliminada por seguridad.");
+  throw new Error("Esta función ya no está disponible por razones de seguridad Multi-Tenant. Por favor usa el inicio de sesión oficial con Google.");
 }
 
 /**

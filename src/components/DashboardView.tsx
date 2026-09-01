@@ -371,12 +371,15 @@ export default function DashboardView({
     }
 
     const newAcc: UserAccount = {
+      uid: 'u-' + Date.now(),
+      tenantId: user?.tenantId || '',
       nombre: newUserNombre,
       email: newUserEmail,
       role: newUserRole,
+      status: 'activo',
       pin: newUserPin,
-      passwordHash: newUserPassword,
-      tortilleria: user?.tortilleria || config?.nombreTortilleria || 'Tortillería'
+      tortilleria: user?.tortilleria || config?.nombreTortilleria || 'Tortillería',
+      createdAt: new Date().toISOString()
     };
 
     const updated = [...accounts, newAcc];
