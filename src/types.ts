@@ -87,10 +87,12 @@ export type UserRole = 'administrador' | 'repartidor' | 'produccion' | 'cajero';
 export interface Tenant {
   id: string; // tenantId
   nombre: string;
-  ownerUid: string;
+  ownerUid?: string;
+  propietarioUid?: string;
   createdAt: string;
   updatedAt?: string;
-  status: 'active' | 'suspended';
+  estado?: 'prueba' | 'activo' | 'suspendido' | 'active' | 'suspended';
+  status?: 'active' | 'suspended' | 'activo' | 'inactivo';
   migratedFromLegacy?: boolean;
 }
 
@@ -100,6 +102,7 @@ export interface UserAccount {
   email: string;
   nombre: string;
   role: UserRole;
+  status?: 'activo' | 'inactivo' | 'active' | 'suspended';
   tortilleria: string;
   pin: string;
   photoURL?: string;

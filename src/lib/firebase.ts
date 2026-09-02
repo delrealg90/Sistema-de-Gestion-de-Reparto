@@ -579,7 +579,7 @@ export async function getUserProfile(uid: string): Promise<UserAccount | null> {
         uid,
         status: data.status || 'activo',
         role: data.role || 'repartidor' // Default role is safer than administrator
-      } as UserAccount;
+      } as unknown as UserAccount;
     }
     return null;
   } catch (err) {
