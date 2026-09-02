@@ -37,6 +37,8 @@ import {
   Layers,
   Sparkles,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Info,
   Fingerprint,
   ScanFace,
@@ -46,7 +48,9 @@ import {
   SearchCheck,
   CheckCircle2,
   HardDrive,
-  FileCheck2
+  FileCheck2,
+  FileJson,
+  Receipt
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getAppShareUrl, getWhatsAppShareText } from '../utils/share';
@@ -59,6 +63,7 @@ import {
   performBiometricAuth,
   BiometryInfo 
 } from '../utils/biometrics';
+import { performDryRunMigration, DryRunReport, MigrationStep } from '../utils/migration';
 
 interface SettingsPanelProps {
   config: ConfigGeneral;
@@ -97,6 +102,139 @@ export default function SettingsPanel({
   onOpenInstallModal
 }: SettingsPanelProps) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('general');
+
+  // Default initial sub-sections state
+  const DEFAULT_SUBSECTIONS: Record<string, boolean> = {
+    'empresa_precios': true,
+    'empresa_repartidores': true,
+    'empresa_rutas': true,
+    'empresa_auditoria_repartos': true,
+    'cuenta_perfil': true,
+    'cuenta_biometria': true,
+    'cuenta_tema': true,
+    'datos_sync': true,
+    'datos_auditoria': true,
+    'datos_limpieza': false,
+    'movil_enlace': true,
+    'movil_inmersivo': true,
+    'movil_biometria': true,
+    'movil_sol': true
+  };
+
+  // Collapsible Accordion Blocks State persisted in localStorage
+  const [isEmpresaPreciosOpen, setIsEmpresaPreciosOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = localStorage.getItem('t_settings_accordion_empresa_open');
+      return saved !== null ? JSON.parse(saved) : true;
+    } catch {
+      return true;
+    }
+  });
+
+  const [isSeguridadCuentaOpen, setIsSeguridadCuentaOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = localStorage.getItem('t_settings_accordion_seguridad_open');
+      return saved !== null ? JSON.parse(saved) : true;
+    } catch {
+      return true;
+    }
+  });
+
+  // Sub-sections accordion state for granular control persisted in localStorage
+  const [openSubSections, setOpenSubSections] = useState<Record<string, boolean>>(() => {
+    if (typeof window === 'undefined') return DEFAULT_SUBSECTIONS;
+    try {
+      const saved = localStorage.getItem('t_settings_accordion_subsections');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return { ...DEFAULT_SUBSECTIONS, ...parsed };
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_SUBSECTIONS;
+  });
+
+  // Persist master blocks and subsections when changed
+  useEffect(() => {
+    try {
+      localStorage.setItem('t_settings_accordion_empresa_open', JSON.stringify(isEmpresaPreciosOpen));
+    } catch (e) {
+      console.warn('Could not persist empresa accordion state:', e);
+    }
+  }, [isEmpresaPreciosOpen]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('t_settings_accordion_seguridad_open', JSON.stringify(isSeguridadCuentaOpen));
+    } catch (e) {
+      console.warn('Could not persist seguridad accordion state:', e);
+    }
+  }, [isSeguridadCuentaOpen]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('t_settings_accordion_subsections', JSON.stringify(openSubSections));
+    } catch (e) {
+      console.warn('Could not persist subsections accordion state:', e);
+    }
+  }, [openSubSections]);
+
+  const toggleSubSection = (key: string) => {
+    setOpenSubSections(prev => {
+      const updated = {
+        ...prev,
+        [key]: !prev[key]
+      };
+      return updated;
+    });
+  };
+
+  const expandAllAccordions = () => {
+    setIsEmpresaPreciosOpen(true);
+    setIsSeguridadCuentaOpen(true);
+    const allOpen = {
+      'empresa_precios': true,
+      'empresa_repartidores': true,
+      'empresa_rutas': true,
+      'empresa_auditoria_repartos': true,
+      'cuenta_perfil': true,
+      'cuenta_biometria': true,
+      'cuenta_tema': true,
+      'datos_sync': true,
+      'datos_auditoria': true,
+      'datos_limpieza': true,
+      'movil_enlace': true,
+      'movil_inmersivo': true,
+      'movil_biometria': true,
+      'movil_sol': true
+    };
+    setOpenSubSections(allOpen);
+  };
+
+  const collapseAllAccordions = () => {
+    setIsEmpresaPreciosOpen(false);
+    setIsSeguridadCuentaOpen(false);
+    const allClosed = {
+      'empresa_precios': false,
+      'empresa_repartidores': false,
+      'empresa_rutas': false,
+      'empresa_auditoria_repartos': false,
+      'cuenta_perfil': false,
+      'cuenta_biometria': false,
+      'cuenta_tema': false,
+      'datos_sync': false,
+      'datos_auditoria': false,
+      'datos_limpieza': false,
+      'movil_enlace': false,
+      'movil_inmersivo': false,
+      'movil_biometria': false,
+      'movil_sol': false
+    };
+    setOpenSubSections(allClosed);
+  };
 
   // Deep integrity state
   const [integrityReport, setIntegrityReport] = useState<DeepIntegrityReport | null>(null);
@@ -519,6 +657,169 @@ export default function SettingsPanel({
     }
   };
 
+  // Fast local JSON audit report download for repartos without relying on Firebase
+  const descargarReporteJSONRepartos = () => {
+    try {
+      const activeTenantId = user?.tenantId;
+      const currentRepartos: RepartoDia[] = (repartos && repartos.length > 0) ? repartos : getRepartos(activeTenantId);
+      const currentTiendas: Tienda[] = (tiendas && tiendas.length > 0) ? tiendas : getTiendas(activeTenantId);
+
+      // Compute consolidated audit statistics
+      const totalJornadas = currentRepartos.length;
+      const jornadasCompletadas = currentRepartos.filter(r => r.completado).length;
+      const jornadasEnProceso = totalJornadas - jornadasCompletadas;
+      
+      let totalKgTortilla = 0;
+      let totalKgMasa = 0;
+      let totalFrijolPzas = 0;
+      let totalTotoposPzas = 0;
+      let totalSalsasPzas = 0;
+      let totalVentaPesos = 0;
+      let totalCobradoPesos = 0;
+      let totalDeudaPesos = 0;
+      let totalEntregasRegistradas = 0;
+
+      const listaRepartosFormateada = currentRepartos.map(r => {
+        totalKgTortilla += (r.totalGeneralKg || 0);
+        totalVentaPesos += (r.totalVentaPesos || 0);
+        totalCobradoPesos += (r.totalCobradoPesos || 0);
+        totalDeudaPesos += (r.totalDeudaPesos || 0);
+
+        let kgMasaJornada = 0;
+        let frijolJornada = 0;
+        let totoposJornada = 0;
+        let salsasJornada = 0;
+        let entregasJornada = 0;
+
+        const filasDetalle = (r.filas || []).map(f => {
+          const kgEntrega = (f.kgManana || 0) + (f.kgTarde || 0);
+          if (kgEntrega > 0 || (f.kgMasa || 0) > 0 || (f.frijol || 0) > 0 || (f.pago || 0) > 0) {
+            entregasJornada++;
+            totalEntregasRegistradas++;
+          }
+          kgMasaJornada += (f.kgMasa || 0);
+          frijolJornada += (f.frijol || 0);
+          totoposJornada += (f.totopos || 0);
+          salsasJornada += (f.salsas || 0);
+
+          return {
+            tiendaId: f.tiendaId,
+            tiendaNombre: f.tiendaNombre,
+            kgEntregados: kgEntrega,
+            kgMasa: f.kgMasa || 0,
+            mediosKilos: f.mediosKilos || 0,
+            cambiosMerma: f.cambios || 0,
+            frijol: f.frijol || 0,
+            totopos: f.totopos || 0,
+            salsas: f.salsas || 0,
+            otrosPesos: f.otros || 0,
+            montoCobrado: f.pago || 0,
+            notas: f.notas || ''
+          };
+        });
+
+        totalKgMasa += kgMasaJornada;
+        totalFrijolPzas += frijolJornada;
+        totalTotoposPzas += totoposJornada;
+        totalSalsasPzas += salsasJornada;
+
+        return {
+          id: r.id,
+          fecha: r.fecha,
+          repartidor: r.repartidor,
+          ruta: r.ruta,
+          estado: r.completado ? 'COMPLETADO_CERRADO' : 'EN_PROCESO',
+          metricas: {
+            totalKgTortilla: r.totalGeneralKg || 0,
+            totalKgMasa: kgMasaJornada,
+            totalFrijolPzas: frijolJornada,
+            totalTotoposPzas: totoposJornada,
+            totalSalsasPzas: salsasJornada,
+            totalVentaPesos: r.totalVentaPesos || 0,
+            totalCobradoPesos: r.totalCobradoPesos || 0,
+            totalDeudaPesos: r.totalDeudaPesos || 0,
+            tiendasAtendidas: entregasJornada
+          },
+          observaciones: r.observaciones || '',
+          filas: filasDetalle,
+          fechaCreacion: r.createdAt || r.fecha,
+          fechaActualizacion: r.updatedAt || r.fecha
+        };
+      });
+
+      const now = new Date();
+      const auditoriaReporte = {
+        meta: {
+          tipoDocumento: 'AUDITORIA_REPARTOS_LOCAL_JSON',
+          descripcion: 'Reporte consolidado de repartos para auditoría rápida sin conexión a Firebase',
+          generadoEn: now.toISOString(),
+          fechaLegible: now.toLocaleDateString('es-MX', { 
+            weekday: 'long', 
+            year: 'numeric', 
+            month: 'long', 
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit'
+          }),
+          tenantId: activeTenantId || 'local-tenant',
+          usuarioGenerador: user?.nombre || 'Administrador',
+          rolUsuario: user?.role || 'administrador'
+        },
+        empresa: {
+          nombre: nombreTortilleria || config.nombreTortilleria || 'Tortillería',
+          pantallaInicial: pantallaInicialDefault || config.pantallaInicialDefault,
+          preciosBaseVigentes: {
+            tortillaKg: Number(precioKgDefault) || config.precioKgDefault,
+            masaKg: Number(precioMasaDefault) || config.precioMasaDefault || 18,
+            frijolPieza: Number(precioFrijolDefault) || config.precioFrijolDefault,
+            totoposPieza: Number(precioTotoposDefault) || config.precioTotoposDefault || 30,
+            salsasPieza: Number(precioSalsasDefault) || config.precioSalsasDefault || 20
+          },
+          repartidoresRegistrados: repartidores,
+          rutasRegistradas: rutas,
+          totalClientesDirectorio: currentTiendas.length
+        },
+        resumenAuditoria: {
+          totalJornadasRegistradas: totalJornadas,
+          jornadasCompletadas,
+          jornadasEnProceso,
+          totalEntregasRealizadas: totalEntregasRegistradas,
+          volumenesTotales: {
+            tortillaKg: Number(totalKgTortilla.toFixed(2)),
+            masaKg: Number(totalKgMasa.toFixed(2)),
+            frijolPaquetes: totalFrijolPzas,
+            totoposBolsas: totalTotoposPzas,
+            salsasBotes: totalSalsasPzas
+          },
+          balanceFinancieroGlobal: {
+            ventaTotalGeneradaPesos: Number(totalVentaPesos.toFixed(2)),
+            totalCobradoEfectivoPesos: Number(totalCobradoPesos.toFixed(2)),
+            saldoPendienteCobroPesos: Number(totalDeudaPesos.toFixed(2)),
+            porcentajeRecuperacion: totalVentaPesos > 0 ? Number(((totalCobradoPesos / totalVentaPesos) * 100).toFixed(1)) : 100
+          }
+        },
+        jornadasRepartos: listaRepartosFormateada
+      };
+
+      const dataStr = JSON.stringify(auditoriaReporte, null, 2);
+      const blob = new Blob([dataStr], { type: 'application/json;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const dateKey = now.toISOString().slice(0, 10);
+      link.href = url;
+      link.download = `auditoria_repartos_${nombreTortilleria ? nombreTortilleria.replace(/\s+/g, '_').toLowerCase() : 'tortilleria'}_${dateKey}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      showFeedback(`¡Reporte de auditoría generado! Se exportaron ${totalJornadas} jornadas en formato JSON.`);
+    } catch (err: any) {
+      console.error('Error al generar reporte JSON de repartos:', err);
+      showFeedback('Error al compilar el reporte JSON de auditoría.', 'error');
+    }
+  };
+
   // Backup actions
   const exportarRespaldo = () => {
     const activeTenantId = user?.tenantId;
@@ -596,13 +897,19 @@ export default function SettingsPanel({
   const sectionsList: { id: SettingsSection; label: string; icon: React.ElementType; description: string }[] = [
     { 
       id: 'general', 
-      label: 'Configuración General', 
+      label: 'Configuración de Empresa y Precios', 
       icon: Building2,
       description: 'Precios, catálogo de repartidores y rutas' 
     },
     { 
+      id: 'cuenta', 
+      label: 'Seguridad y Cuenta', 
+      icon: ShieldCheck,
+      description: 'Perfil de usuario, biometría y tema' 
+    },
+    { 
       id: 'datos', 
-      label: 'Administración de Datos', 
+      label: 'Datos y Respaldos', 
       icon: Database,
       description: 'Sincronización, respaldos y mantenimiento' 
     },
@@ -611,12 +918,6 @@ export default function SettingsPanel({
       label: 'Móvil y PWA', 
       icon: Smartphone,
       description: 'Instalación, enlaces y pantalla completa' 
-    },
-    { 
-      id: 'cuenta', 
-      label: 'Cuenta y Tema', 
-      icon: User,
-      description: 'Sesión y modo oscuro' 
     }
   ];
 
@@ -671,10 +972,26 @@ export default function SettingsPanel({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-3 py-1 rounded-full border border-emerald-200/50 dark:border-emerald-900/40">
+          <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+            <button
+              type="button"
+              onClick={expandAllAccordions}
+              className="text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer active:scale-95"
+              title="Expandir todas las secciones"
+            >
+              Expandir Todo
+            </button>
+            <button
+              type="button"
+              onClick={collapseAllAccordions}
+              className="text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer active:scale-95"
+              title="Plegar todas las secciones"
+            >
+              Plegar Todo
+            </button>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 px-3 py-1.5 rounded-full border border-emerald-200/50 dark:border-emerald-900/40">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>Online & Local Ready</span>
+              <span>Online & Local</span>
             </span>
           </div>
         </div>
@@ -705,7 +1022,7 @@ export default function SettingsPanel({
         </div>
       </div>
 
-      {/* SECTION 1: CONFIGURACIÓN GENERAL (ACCESIBLE Y TÁCTIL) */}
+      {/* SECTION 1: CONFIGURACIÓN DE EMPRESA Y PRECIOS (ACCESIBLE Y TÁCTIL) */}
       {activeSection === 'general' && (
         <motion.div
           initial={{ opacity: 0, y: 8 }}
@@ -713,293 +1030,469 @@ export default function SettingsPanel({
           exit={{ opacity: 0, y: -8 }}
           className="space-y-5"
         >
-          {/* PRICING & IDENTITY CARD */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Identidad y Precios Base
+          {/* MASTER ACCORDION HEADER: CONFIGURACIÓN DE EMPRESA Y PRECIOS */}
+          <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-2xl p-4 sm:p-5 shadow-sm flex items-center justify-between gap-3 select-none">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-white/15 backdrop-blur-xs text-white border border-white/20">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base sm:text-lg font-black tracking-tight">
+                  Configuración de Empresa y Precios
                 </h3>
-              </div>
-              <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">
-                Catálogo Principal
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <div className="sm:col-span-2 lg:col-span-1">
-                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                  Nombre de la Tortillería
-                </label>
-                <input 
-                  type="text"
-                  value={nombreTortilleria}
-                  onChange={(e) => setNombreTortilleria(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-semibold text-slate-800 dark:text-slate-100 min-h-[44px]"
-                  placeholder="Ej. Tortillería San José"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                  Precio Tortilla Default (Kg)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
-                  <input 
-                    type="number"
-                    step="any"
-                    inputMode="decimal"
-                    value={precioKgDefault}
-                    onChange={(e) => setPrecioKgDefault(parseFloat(e.target.value) || 0)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                  Precio Masa Default (Kg)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
-                  <input 
-                    type="number"
-                    step="any"
-                    inputMode="decimal"
-                    value={precioMasaDefault}
-                    onChange={(e) => setPrecioMasaDefault(parseFloat(e.target.value) || 0)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                  Precio Frijol Default (Pza)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
-                  <input 
-                    type="number"
-                    step="any"
-                    inputMode="decimal"
-                    value={precioFrijolDefault}
-                    onChange={(e) => setPrecioFrijolDefault(parseFloat(e.target.value) || 0)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                  Precio Totopos Default
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
-                  <input 
-                    type="number"
-                    step="any"
-                    inputMode="decimal"
-                    value={precioTotoposDefault}
-                    onChange={(e) => setPrecioTotoposDefault(parseFloat(e.target.value) || 0)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                  Precio Salsa Default
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
-                  <input 
-                    type="number"
-                    step="any"
-                    inputMode="decimal"
-                    value={precioSalsasDefault}
-                    onChange={(e) => setPrecioSalsasDefault(parseFloat(e.target.value) || 0)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-                  Pantalla Inicial Predeterminada
-                </label>
-                <select
-                  value={pantallaInicialDefault}
-                  onChange={(e) => setPantallaInicialDefault(e.target.value as any)}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-bold text-slate-800 dark:text-slate-100 min-h-[44px]"
-                >
-                  <option value="reparto">🛒 Venta / Reparto</option>
-                  <option value="dashboard">📊 Dashboard / Control</option>
-                  <option value="produccion">🏭 Producción / Fábrica</option>
-                  <option value="pos">💰 Caja / POS</option>
-                  <option value="historial">📋 Historial / Pedidos</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1.5">
-                  Umbral Mín. Harina (Sacos)
-                </label>
-                <div className="relative">
-                  <input 
-                    type="number"
-                    step="any"
-                    min="1"
-                    inputMode="decimal"
-                    value={umbralMinimoHarinaSacos}
-                    onChange={(e) => setUmbralMinimoHarinaSacos(parseFloat(e.target.value) || 0)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-700/50 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 font-mono font-bold text-slate-800 dark:text-slate-100 min-h-[44px]"
-                    placeholder="Ej. 10"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1.5">
-                  Umbral Mín. Gas L.P. (Litros)
-                </label>
-                <div className="relative">
-                  <input 
-                    type="number"
-                    step="any"
-                    min="1"
-                    inputMode="decimal"
-                    value={umbralMinimoGasLitros}
-                    onChange={(e) => setUmbralMinimoGasLitros(parseFloat(e.target.value) || 0)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-700/50 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 font-mono font-bold text-slate-800 dark:text-slate-100 min-h-[44px]"
-                    placeholder="Ej. 150"
-                  />
-                </div>
+                <p className="text-xs text-emerald-100 font-medium">
+                  Precios base, catálogo de repartidores y rutas asignadas
+                </p>
               </div>
             </div>
 
-            <div className="flex justify-end pt-3 border-t border-gray-100 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={saveGeneral}
-                className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-6 rounded-xl text-xs shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer min-h-[44px] active:scale-95"
-              >
-                <Check className="w-4 h-4" />
-                <span>Guardar Parámetros y Precios</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsEmpresaPreciosOpen(!isEmpresaPreciosOpen)}
+              className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[44px] active:scale-95 border border-white/20"
+              aria-expanded={isEmpresaPreciosOpen}
+            >
+              <span>{isEmpresaPreciosOpen ? 'Plegar Bloque' : 'Desplegar Bloque'}</span>
+              <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isEmpresaPreciosOpen ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+
+          {isEmpresaPreciosOpen && (
+            <div className="space-y-5 animate-in fade-in duration-200">
+              {/* PRICING & IDENTITY CARD (COLLAPSIBLE ACCORDION) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
+            <button
+              type="button"
+              onClick={() => toggleSubSection('empresa_precios')}
+              className="w-full flex items-center justify-between pb-2 border-b border-gray-100 dark:border-slate-800 cursor-pointer text-left select-none group"
+              aria-expanded={openSubSections['empresa_precios']}
+            >
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                    Identidad y Precios Base
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Nombre comercial, precios por kg/pieza e inventario
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold px-2.5 py-1 rounded-full border border-emerald-200/50 dark:border-emerald-900/40">
+                  ${precioKgDefault.toFixed(2)}/kg
+                </span>
+                <div className={`p-1 rounded-md text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 transition-transform duration-200 ${openSubSections['empresa_precios'] ? 'rotate-180' : ''}`}>
+                  <ChevronDown className="w-4 h-4" />
+                </div>
+              </div>
+            </button>
+
+            {openSubSections['empresa_precios'] && (
+              <div className="space-y-4 pt-1 animate-in fade-in duration-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="sm:col-span-2 lg:col-span-1">
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      Nombre de la Tortillería
+                    </label>
+                    <input 
+                      type="text"
+                      value={nombreTortilleria}
+                      onChange={(e) => setNombreTortilleria(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-semibold text-slate-800 dark:text-slate-100 min-h-[44px]"
+                      placeholder="Ej. Tortillería San José"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      Precio Tortilla Default (Kg)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
+                      <input 
+                        type="number"
+                        step="any"
+                        inputMode="decimal"
+                        value={precioKgDefault}
+                        onChange={(e) => setPrecioKgDefault(parseFloat(e.target.value) || 0)}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      Precio Masa Default (Kg)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
+                      <input 
+                        type="number"
+                        step="any"
+                        inputMode="decimal"
+                        value={precioMasaDefault}
+                        onChange={(e) => setPrecioMasaDefault(parseFloat(e.target.value) || 0)}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      Precio Frijol Default (Pza)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
+                      <input 
+                        type="number"
+                        step="any"
+                        inputMode="decimal"
+                        value={precioFrijolDefault}
+                        onChange={(e) => setPrecioFrijolDefault(parseFloat(e.target.value) || 0)}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      Precio Totopos Default
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
+                      <input 
+                        type="number"
+                        step="any"
+                        inputMode="decimal"
+                        value={precioTotoposDefault}
+                        onChange={(e) => setPrecioTotoposDefault(parseFloat(e.target.value) || 0)}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      Precio Salsa Default
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-2.5 text-slate-400 font-semibold">$</span>
+                      <input 
+                        type="number"
+                        step="any"
+                        inputMode="decimal"
+                        value={precioSalsasDefault}
+                        onChange={(e) => setPrecioSalsasDefault(parseFloat(e.target.value) || 0)}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl pl-8 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono text-slate-800 dark:text-slate-100 min-h-[44px]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                      Pantalla Inicial Predeterminada
+                    </label>
+                    <select
+                      value={pantallaInicialDefault}
+                      onChange={(e) => setPantallaInicialDefault(e.target.value as any)}
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-bold text-slate-800 dark:text-slate-100 min-h-[44px]"
+                    >
+                      <option value="reparto">🛒 Venta / Reparto</option>
+                      <option value="dashboard">📊 Dashboard / Control</option>
+                      <option value="produccion">🏭 Producción / Fábrica</option>
+                      <option value="pos">💰 Caja / POS</option>
+                      <option value="historial">📋 Historial / Pedidos</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1.5">
+                      Umbral Mín. Harina (Sacos)
+                    </label>
+                    <div className="relative">
+                      <input 
+                        type="number"
+                        step="any"
+                        min="1"
+                        inputMode="decimal"
+                        value={umbralMinimoHarinaSacos}
+                        onChange={(e) => setUmbralMinimoHarinaSacos(parseFloat(e.target.value) || 0)}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-700/50 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 font-mono font-bold text-slate-800 dark:text-slate-100 min-h-[44px]"
+                        placeholder="Ej. 10"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider mb-1.5">
+                      Umbral Mín. Gas L.P. (Litros)
+                    </label>
+                    <div className="relative">
+                      <input 
+                        type="number"
+                        step="any"
+                        min="1"
+                        inputMode="decimal"
+                        value={umbralMinimoGasLitros}
+                        onChange={(e) => setUmbralMinimoGasLitros(parseFloat(e.target.value) || 0)}
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-amber-300 dark:border-amber-700/50 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 font-mono font-bold text-slate-800 dark:text-slate-100 min-h-[44px]"
+                        placeholder="Ej. 150"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-3 border-t border-gray-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={saveGeneral}
+                    className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-6 rounded-xl text-xs shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer min-h-[44px] active:scale-95"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Guardar Parámetros y Precios</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* REPARTIDORES & RUTAS (ACCESIBLES Y TÁCTILES) */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             
-            {/* REPARTIDORES LIST */}
+            {/* REPARTIDORES LIST (COLLAPSIBLE ACCORDION) */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
-              <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => toggleSubSection('empresa_repartidores')}
+                className="w-full flex items-center justify-between pb-2 border-b border-gray-100 dark:border-slate-800 cursor-pointer text-left select-none group"
+                aria-expanded={openSubSections['empresa_repartidores']}
+              >
                 <div className="flex items-center gap-2">
-                  <Users className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Repartidores</h3>
+                  <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400">
+                    <Users className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                      Repartidores
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Personal autorizado para cobro y entrega
+                    </p>
+                  </div>
                 </div>
-                <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-bold px-2 py-0.5 rounded-full">
-                  {repartidores.length} Registrados
-                </span>
-              </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-bold px-2.5 py-1 rounded-full">
+                    {repartidores.length} Registrados
+                  </span>
+                  <div className={`p-1 rounded-md text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 transition-transform duration-200 ${openSubSections['empresa_repartidores'] ? 'rotate-180' : ''}`}>
+                    <ChevronDown className="w-4 h-4" />
+                  </div>
+                </div>
+              </button>
 
-              <div className="flex gap-2">
-                <input 
-                  type="text"
-                  placeholder="Nombre del nuevo repartidor..."
-                  value={nuevoRepartidor}
-                  onChange={(e) => setNuevoRepartidor(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      agregarRepartidor();
-                    }
-                  }}
-                  className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none min-h-[44px]"
-                />
-                <button
-                  type="button"
-                  onClick={agregarRepartidor}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 rounded-xl flex items-center justify-center shrink-0 cursor-pointer min-h-[44px] shadow-xs active:scale-95"
-                >
-                  <Plus className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
-                {repartidores.map(rep => (
-                  <div key={rep} className="flex items-center justify-between bg-slate-50 dark:bg-slate-950 rounded-xl p-3 border border-slate-100 dark:border-slate-800">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{rep}</span>
+              {openSubSections['empresa_repartidores'] && (
+                <div className="space-y-4 animate-in fade-in duration-200">
+                  <div className="flex gap-2">
+                    <input 
+                      type="text"
+                      placeholder="Nombre del nuevo repartidor..."
+                      value={nuevoRepartidor}
+                      onChange={(e) => setNuevoRepartidor(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          agregarRepartidor();
+                        }
+                      }}
+                      className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none min-h-[44px]"
+                    />
                     <button
                       type="button"
-                      onClick={() => eliminarRepartidor(rep)}
-                      className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-2 rounded-lg cursor-pointer transition-colors"
-                      title="Eliminar repartidor"
+                      onClick={agregarRepartidor}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 rounded-xl flex items-center justify-center shrink-0 cursor-pointer min-h-[44px] shadow-xs active:scale-95"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Plus className="w-5 h-5" />
                     </button>
                   </div>
-                ))}
-              </div>
+
+                  <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
+                    {repartidores.map(rep => (
+                      <div key={rep} className="flex items-center justify-between bg-slate-50 dark:bg-slate-950 rounded-xl p-3 border border-slate-100 dark:border-slate-800">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{rep}</span>
+                        <button
+                          type="button"
+                          onClick={() => eliminarRepartidor(rep)}
+                          className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-2 rounded-lg cursor-pointer transition-colors"
+                          title="Eliminar repartidor"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            {/* RUTAS LIST */}
+            {/* RUTAS LIST (COLLAPSIBLE ACCORDION) */}
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
-              <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => toggleSubSection('empresa_rutas')}
+                className="w-full flex items-center justify-between pb-2 border-b border-gray-100 dark:border-slate-800 cursor-pointer text-left select-none group"
+                aria-expanded={openSubSections['empresa_rutas']}
+              >
                 <div className="flex items-center gap-2">
-                  <Map className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Rutas / Unidades</h3>
+                  <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400">
+                    <Map className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                      Rutas / Unidades
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Zonas geográficas y vehículos asignados
+                    </p>
+                  </div>
                 </div>
-                <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-bold px-2 py-0.5 rounded-full">
-                  {rutas.length} Rutas
-                </span>
-              </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-bold px-2.5 py-1 rounded-full">
+                    {rutas.length} Rutas
+                  </span>
+                  <div className={`p-1 rounded-md text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 transition-transform duration-200 ${openSubSections['empresa_rutas'] ? 'rotate-180' : ''}`}>
+                    <ChevronDown className="w-4 h-4" />
+                  </div>
+                </div>
+              </button>
 
-              <div className="flex gap-2">
-                <input 
-                  type="text"
-                  placeholder="Ruta (ej. Unidad 02 o Zona Centro)..."
-                  value={nuevaRuta}
-                  onChange={(e) => setNuevaRuta(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      agregarRuta();
-                    }
-                  }}
-                  className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none min-h-[44px]"
-                />
-                <button
-                  type="button"
-                  onClick={agregarRuta}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 rounded-xl flex items-center justify-center shrink-0 cursor-pointer min-h-[44px] shadow-xs active:scale-95"
-                >
-                  <Plus className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
-                {rutas.map(rut => (
-                  <div key={rut} className="flex items-center justify-between bg-slate-50 dark:bg-slate-950 rounded-xl p-3 border border-slate-100 dark:border-slate-800">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{rut}</span>
+              {openSubSections['empresa_rutas'] && (
+                <div className="space-y-4 animate-in fade-in duration-200">
+                  <div className="flex gap-2">
+                    <input 
+                      type="text"
+                      placeholder="Ruta (ej. Unidad 02 o Zona Centro)..."
+                      value={nuevaRuta}
+                      onChange={(e) => setNuevaRuta(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          agregarRuta();
+                        }
+                      }}
+                      className="flex-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-2.5 text-xs text-slate-800 dark:text-slate-100 focus:outline-none min-h-[44px]"
+                    />
                     <button
                       type="button"
-                      onClick={() => eliminarRuta(rut)}
-                      className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-2 rounded-lg cursor-pointer transition-colors"
-                      title="Eliminar ruta"
+                      onClick={agregarRuta}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 rounded-xl flex items-center justify-center shrink-0 cursor-pointer min-h-[44px] shadow-xs active:scale-95"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Plus className="w-5 h-5" />
                     </button>
                   </div>
-                ))}
-              </div>
+
+                  <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
+                    {rutas.map(rut => (
+                      <div key={rut} className="flex items-center justify-between bg-slate-50 dark:bg-slate-950 rounded-xl p-3 border border-slate-100 dark:border-slate-800">
+                        <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{rut}</span>
+                        <button
+                          type="button"
+                          onClick={() => eliminarRuta(rut)}
+                          className="text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 p-2 rounded-lg cursor-pointer transition-colors"
+                          title="Eliminar ruta"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
           </div>
+
+          {/* AUDITORÍA RÁPIDA DE REPARTOS EN JSON (COLLAPSIBLE ACCORDION) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
+            <button
+              type="button"
+              onClick={() => toggleSubSection('empresa_auditoria_repartos')}
+              className="w-full flex items-center justify-between pb-2 border-b border-gray-100 dark:border-slate-800 cursor-pointer text-left select-none group"
+              aria-expanded={openSubSections['empresa_auditoria_repartos']}
+            >
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400">
+                  <FileJson className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                    Auditoría Rápida de Repartos (Reporte JSON)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Exportación de resumen e historial de repartos sin depender de Firebase
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold px-2.5 py-1 rounded-full border border-emerald-200/50 dark:border-emerald-900/40">
+                  {((repartos && repartos.length > 0) ? repartos.length : getRepartos(user?.tenantId).length)} Jornadas
+                </span>
+                <div className={`p-1 rounded-md text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200 transition-transform duration-200 ${openSubSections['empresa_auditoria_repartos'] ? 'rotate-180' : ''}`}>
+                  <ChevronDown className="w-4 h-4" />
+                </div>
+              </div>
+            </button>
+
+            {openSubSections['empresa_auditoria_repartos'] && (
+              <div className="space-y-4 pt-1 animate-in fade-in duration-200">
+                <div className="bg-slate-50 dark:bg-slate-950/60 rounded-xl p-4 border border-slate-100 dark:border-slate-800 space-y-3">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Genera un archivo JSON instantáneo y autosuficiente con el desglose consolidado de repartos, kilos entregados, masa, abonos y deudas por cobrar. Diseñado especialmente para auditorías contables locales o revisiones administrativas inmediatas.
+                  </p>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
+                    <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/70 dark:border-slate-800">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Jornadas</span>
+                      <span className="text-sm font-black text-slate-800 dark:text-slate-100 font-mono">
+                        {((repartos && repartos.length > 0) ? repartos.length : getRepartos(user?.tenantId).length)}
+                      </span>
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/70 dark:border-slate-800">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Kilos Totales</span>
+                      <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                        {((repartos && repartos.length > 0) ? repartos : getRepartos(user?.tenantId)).reduce((acc, r) => acc + (r.totalGeneralKg || 0), 0).toFixed(1)} kg
+                      </span>
+                    </div>
+                    <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-slate-200/70 dark:border-slate-800 col-span-2 sm:col-span-1">
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Cobrado Total</span>
+                      <span className="text-sm font-black text-blue-600 dark:text-blue-400 font-mono">
+                        ${((repartos && repartos.length > 0) ? repartos : getRepartos(user?.tenantId)).reduce((acc, r) => acc + (r.totalCobradoPesos || 0), 0).toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-gray-100 dark:border-slate-800">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 self-start sm:self-center">
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    Auditoría 100% offline y compatible con lectores JSON
+                  </span>
+                  <button
+                    type="button"
+                    onClick={descargarReporteJSONRepartos}
+                    className="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-5 rounded-xl text-xs shadow-xs flex items-center justify-center gap-2 transition-all cursor-pointer min-h-[44px] active:scale-95"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Descargar Reporte JSON (.json)</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+          </div>
+        )}
         </motion.div>
       )}
 
@@ -1688,7 +2181,7 @@ export default function SettingsPanel({
         </motion.div>
       )}
 
-      {/* SECTION 4: CUENTA Y TEMA */}
+      {/* SECTION 4: SEGURIDAD Y CUENTA (COLLAPSIBLE ACCORDIONS) */}
       {activeSection === 'cuenta' && (
         <motion.div
           initial={{ opacity: 0, y: 8 }}
@@ -1696,125 +2189,231 @@ export default function SettingsPanel({
           exit={{ opacity: 0, y: -8 }}
           className="space-y-5"
         >
-          {/* USER PROFILE CARD */}
-          {user && (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-colors">
-              <div className="flex items-center gap-3.5">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-600/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center font-black text-lg uppercase shadow-xs">
-                  {user.nombre.substring(0, 2)}
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-extrabold text-slate-900 dark:text-white text-base">{user.nombre}</h3>
-                    <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold px-2 py-0.5 rounded-md uppercase">
-                      {user.role || 'Operador'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{user.email}</p>
-                  <p className="text-xs text-emerald-600 dark:text-emerald-400 font-bold mt-0.5">{user.tortilleria}</p>
-                </div>
+          {/* MASTER ACCORDION HEADER: SEGURIDAD Y CUENTA */}
+          <div className="bg-gradient-to-r from-slate-900 to-indigo-950 dark:from-slate-800 dark:to-indigo-900 text-white rounded-2xl p-4 sm:p-5 shadow-sm flex items-center justify-between gap-3 select-none border border-slate-800 dark:border-slate-700">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs text-indigo-300 border border-white/10">
+                <ShieldCheck className="w-5 h-5" />
               </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                {onLogout && (
-                  <button
-                    type="button"
-                    onClick={() => setShowLogoutConfirmModal(true)}
-                    className="w-full sm:w-auto bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border border-rose-200/60 dark:border-rose-900/50 px-5 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-all shadow-xs min-h-[44px] active:scale-95"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    <span>Cerrar Sesión</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* BIOMETRICS QUICK ACCESS IN ACCOUNT */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-colors">
-            <div className="flex gap-3 items-center">
-              <div className={`p-3 rounded-xl flex items-center justify-center shrink-0 ${biometricEnabled ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>
-                <Fingerprint className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    Acceso Biométrico Rápido (FaceID / Huella)
-                  </h3>
-                  <span className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider ${
-                    biometricEnabled ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                  }`}>
-                    {biometricEnabled ? 'Activado' : 'Inactivo'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Desbloquea tu usuario tocando el lector de huellas de tu dispositivo Android sin teclear el PIN.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
-              <button
-                type="button"
-                id="cuenta-biometric-toggle-switch"
-                role="switch"
-                aria-checked={biometricEnabled}
-                disabled={isTestingBiometric}
-                onClick={handleToggleBiometric}
-                className={`relative inline-flex h-8 w-15 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 ${
-                  biometricEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
-                } ${isTestingBiometric ? 'opacity-60 cursor-not-allowed' : ''}`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`pointer-events-none inline-block h-7 w-7 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out flex items-center justify-center text-[10px] ${
-                    biometricEnabled ? 'translate-x-7 text-emerald-600 font-bold' : 'translate-x-0 text-slate-400'
-                  }`}
-                >
-                  <Fingerprint className="w-3.5 h-3.5" />
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {/* THEME (DARK MODE) PREFERENCE */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-100 dark:border-slate-800 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-colors">
-            <div className="flex gap-3 items-center">
-              <div className={`p-3 rounded-xl flex items-center justify-center shrink-0 ${darkMode ? 'bg-slate-800 text-amber-400' : 'bg-slate-100 text-slate-700'}`}>
-                {darkMode ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
-              </div>
-              <div className="space-y-0.5">
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Modo Oscuro (Alto Contraste)
+              <div>
+                <h3 className="text-base sm:text-lg font-black tracking-tight">
+                  Seguridad y Cuenta
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Optimizado para jornadas nocturnas o visibilidad bajo la luz solar directa.
+                <p className="text-xs text-slate-300 font-medium">
+                  Perfil de operador, credenciales biométricas y visualización
                 </p>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={onToggleDarkMode}
-              className={`w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs shadow-xs transition-all cursor-pointer select-none active:scale-95 min-h-[44px] ${
-                darkMode 
-                  ? 'bg-amber-400 hover:bg-amber-500 text-slate-950' 
-                  : 'bg-slate-900 hover:bg-slate-800 text-white'
-              }`}
+              onClick={() => setIsSeguridadCuentaOpen(!isSeguridadCuentaOpen)}
+              className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[44px] active:scale-95 border border-white/15"
+              aria-expanded={isSeguridadCuentaOpen}
             >
-              {darkMode ? (
-                <>
-                  <Sun className="w-4 h-4 shrink-0" />
-                  <span>Cambiar a Modo Claro</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-4 h-4 shrink-0" />
-                  <span>Activar Modo Oscuro</span>
-                </>
-              )}
+              <span>{isSeguridadCuentaOpen ? 'Plegar Bloque' : 'Desplegar Bloque'}</span>
+              <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${isSeguridadCuentaOpen ? 'rotate-180' : ''}`} />
             </button>
           </div>
+
+          {isSeguridadCuentaOpen && (
+            <div className="space-y-5 animate-in fade-in duration-200">
+              {/* USER PROFILE CARD (COLLAPSIBLE ACCORDION) */}
+          {user && (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-indigo-100/60 dark:border-indigo-950/60 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
+              <button
+                type="button"
+                onClick={() => toggleSubSection('cuenta_perfil')}
+                className="w-full flex items-center justify-between pb-2 border-b border-indigo-50 dark:border-slate-800 cursor-pointer text-left select-none group"
+                aria-expanded={openSubSections['cuenta_perfil']}
+              >
+                <div className="flex items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400">
+                    <User className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                      Perfil de Usuario y Sesión
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Datos de cuenta, permisos y control de acceso
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200/50 dark:border-indigo-900/50 font-bold px-2.5 py-1 rounded-full uppercase">
+                    {user.role || 'Operador'}
+                  </span>
+                  <div className={`p-1 rounded-md text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-300 transition-transform duration-200 ${openSubSections['cuenta_perfil'] ? 'rotate-180' : ''}`}>
+                    <ChevronDown className="w-4 h-4" />
+                  </div>
+                </div>
+              </button>
+
+              {openSubSections['cuenta_perfil'] && (
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-1 animate-in fade-in duration-200">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-14 h-14 rounded-2xl bg-indigo-600/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 flex items-center justify-center font-black text-lg uppercase shadow-xs">
+                      {user.nombre.substring(0, 2)}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-extrabold text-slate-900 dark:text-white text-base">{user.nombre}</h3>
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{user.email}</p>
+                      <p className="text-xs text-indigo-600 dark:text-indigo-400 font-bold mt-0.5">{user.tortilleria}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 w-full sm:w-auto">
+                    {onLogout && (
+                      <button
+                        type="button"
+                        onClick={() => setShowLogoutConfirmModal(true)}
+                        className="w-full sm:w-auto bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border border-rose-200/60 dark:border-rose-900/50 px-5 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-all shadow-xs min-h-[44px] active:scale-95"
+                      >
+                        <LogOut className="w-4 h-4" />
+                        <span>Cerrar Sesión</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* BIOMETRICS QUICK ACCESS IN ACCOUNT (COLLAPSIBLE ACCORDION) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-indigo-100/60 dark:border-indigo-950/60 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
+            <button
+              type="button"
+              onClick={() => toggleSubSection('cuenta_biometria')}
+              className="w-full flex items-center justify-between pb-2 border-b border-indigo-50 dark:border-slate-800 cursor-pointer text-left select-none group"
+              aria-expanded={openSubSections['cuenta_biometria']}
+            >
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-violet-50 dark:bg-violet-950/50 text-violet-600 dark:text-violet-400">
+                  <Fingerprint className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors">
+                    Acceso Biométrico Rápido (FaceID / Huella)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Seguridad biométrica sin teclear PIN
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className={`text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider ${
+                  biometricEnabled ? 'bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border border-violet-200/50 dark:border-violet-900/40' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                }`}>
+                  {biometricEnabled ? 'Activado' : 'Inactivo'}
+                </span>
+                <div className={`p-1 rounded-md text-slate-400 group-hover:text-violet-600 dark:group-hover:text-violet-300 transition-transform duration-200 ${openSubSections['cuenta_biometria'] ? 'rotate-180' : ''}`}>
+                  <ChevronDown className="w-4 h-4" />
+                </div>
+              </div>
+            </button>
+
+            {openSubSections['cuenta_biometria'] && (
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-1 animate-in fade-in duration-200">
+                <div className="space-y-0.5">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Desbloquea tu usuario tocando el lector de huellas o FaceID de tu dispositivo sin teclear el PIN manual.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+                  <button
+                    type="button"
+                    id="cuenta-biometric-toggle-switch"
+                    role="switch"
+                    aria-checked={biometricEnabled}
+                    disabled={isTestingBiometric}
+                    onClick={handleToggleBiometric}
+                    className={`relative inline-flex h-8 w-15 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 ${
+                      biometricEnabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+                    } ${isTestingBiometric ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`pointer-events-none inline-block h-7 w-7 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out flex items-center justify-center text-[10px] ${
+                        biometricEnabled ? 'translate-x-7 text-indigo-600 font-bold' : 'translate-x-0 text-slate-400'
+                      }`}
+                    >
+                      <Fingerprint className="w-3.5 h-3.5" />
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* THEME (DARK MODE) PREFERENCE (COLLAPSIBLE ACCORDION) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-indigo-100/60 dark:border-indigo-950/60 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
+            <button
+              type="button"
+              onClick={() => toggleSubSection('cuenta_tema')}
+              className="w-full flex items-center justify-between pb-2 border-b border-indigo-50 dark:border-slate-800 cursor-pointer text-left select-none group"
+              aria-expanded={openSubSections['cuenta_tema']}
+            >
+              <div className="flex items-center gap-2">
+                <div className={`p-1.5 rounded-lg flex items-center justify-center ${darkMode ? 'bg-slate-800 text-amber-400' : 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400'}`}>
+                  {darkMode ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                    Modo Oscuro (Alto Contraste)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Preferencia visual para descanso visual o noche
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold px-2.5 py-1 rounded-full">
+                  {darkMode ? 'Oscuro' : 'Claro'}
+                </span>
+                <div className={`p-1 rounded-md text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-300 transition-transform duration-200 ${openSubSections['cuenta_tema'] ? 'rotate-180' : ''}`}>
+                  <ChevronDown className="w-4 h-4" />
+                </div>
+              </div>
+            </button>
+
+            {openSubSections['cuenta_tema'] && (
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pt-1 animate-in fade-in duration-200">
+                <div className="space-y-0.5">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Optimizado para jornadas nocturnas o visibilidad bajo luz tenue.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onToggleDarkMode}
+                  className={`w-full sm:w-auto flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs shadow-xs transition-all cursor-pointer select-none active:scale-95 min-h-[44px] ${
+                    darkMode 
+                      ? 'bg-amber-400 hover:bg-amber-500 text-slate-950' 
+                      : 'bg-slate-900 hover:bg-slate-800 text-white'
+                  }`}
+                >
+                  {darkMode ? (
+                    <>
+                      <Sun className="w-4 h-4 shrink-0" />
+                      <span>Cambiar a Modo Claro</span>
+                    </>
+                  ) : (
+                    <>
+                      <Moon className="w-4 h-4 shrink-0" />
+                      <span>Activar Modo Oscuro</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+          </div>
+          </div>
+        )}
         </motion.div>
       )}
 

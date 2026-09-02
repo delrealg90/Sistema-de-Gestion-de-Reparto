@@ -127,7 +127,6 @@ export function resolveTenantForUser(userId?: string): { tenantId: string; nombr
   if (KNOWN_OWNERS_MAP[userId]) {
     return KNOWN_OWNERS_MAP[userId];
   }
-  // If not in known list, generate stable deterministic tenantId
   return {
     tenantId: `tenant_${userId.replace(/[^a-zA-Z0-9]/g, '_').toLowerCase().slice(0, 24)}`,
     nombreEmpresa: 'Empresa Principal'
@@ -207,7 +206,7 @@ export async function auditDatabase(): Promise<DatabaseAuditReport> {
 /**
  * Performs a dry-run migration simulation without writing to Firestore
  */
-export async function dryRunMigration(): Promise<DryRunReport> {
+export async function performDryRunMigration(): Promise<DryRunReport> {
   const timestamp = new Date().toISOString();
   const recordItems: MigrationRecordItem[] = [];
   const steps: MigrationStep[] = [];
@@ -383,7 +382,7 @@ export async function dryRunMigration(): Promise<DryRunReport> {
 
     const totalDocumentosAnalizados = usuariosSnap.size + tiendasSnap.size + repartosSnap.size;
     const totalDocumentosPorMigrar = usuariosPorMigrar + tiendasPorMigrar + repartosPorMigrar;
-    const status: 'READY' | 'WARNING' | 'ERROR' = errorCount > 0 ? 'ERROR' : totalDocumentosPorMigrar > 0 ? 'READY' : 'READY';
+    const status: 'READY' | 'WARNING' | 'ERROR' = errorCount > 0 ? 'ERROR' : 'READY';
 
     const message = totalDocumentosPorMigrar > 0
       ? `Simulación completada con éxito: Se detectaron ${totalDocumentosPorMigrar} documentos listos para ser migrados (${usuariosPorMigrar} usuarios, ${tiendasPorMigrar} tiendas, ${repartosPorMigrar} repartos). Creación estimada de ${plannedTenants.size} tenants.`
@@ -411,10 +410,15 @@ export async function dryRunMigration(): Promise<DryRunReport> {
       detalles: recordItems
     };
   } catch (error) {
-    console.error('Error durante dryRunMigration:', error);
+    console.error('Error durante performDryRunMigration:', error);
     throw error;
   }
 }
+
+/**
+ * Alias export for backward compatibility
+ */
+export const dryRunMigration = performDryRunMigration;
 
 /**
  * Executes the Real Migration (Phase 3 Authorized Scope)
@@ -641,7 +645,6 @@ export async function executeRealPhase3Migration(): Promise<RealMigrationReport>
   let configModificado = false;
   if (configSnap.exists()) {
     const configData = configSnap.data();
-    // If configData has tenantId or migratedAt added, config was modified (should be false)
     if (configData.migratedAt === executionTimestamp) {
       configModificado = true;
     }

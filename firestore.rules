@@ -7,7 +7,7 @@ service cloud.firestore {
     // =========================================================================
 
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && request.auth.uid != null;
     }
 
     function incoming() {
@@ -24,6 +24,35 @@ service cloud.firestore {
         && id.size() > 0 
         && id.size() <= 128 
         && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Pillar 1 & 8: Zero-Trust Tenant Resolution & Authorization
+    function userProfileDoc() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+    }
+
+    function hasUserProfile() {
+      return exists(/databases/$(database)/documents/usuarios/$(request.auth.uid));
+    }
+
+    function userTenantId() {
+      return request.auth.token.tenantId != null 
+        ? request.auth.token.tenantId 
+        : (hasUserProfile() ? userProfileDoc().tenantId : null);
+    }
+
+    function isSameTenant(data) {
+      return isSignedIn() 
+        && userTenantId() != null 
+        && ('tenantId' in data) 
+        && data.tenantId == userTenantId();
+    }
+
+    function isTenantOwner(data) {
+      return isSignedIn() && (
+        (('ownerUid' in data) && data.ownerUid == request.auth.uid) ||
+        (('propietarioUid' in data) && data.propietarioUid == request.auth.uid)
+      );
     }
 
     // Pillar 2: Validation Blueprints (Anti-Update-Gap)
@@ -115,6 +144,10 @@ service cloud.firestore {
         && (!('uid' in data) || (data.uid is string && data.uid.size() <= 128))
         && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
         && (!('tenantId' in data) || (data.tenantId is string && data.tenantId.size() <= 128))
+        && (!('status' in data) || (data.status in ['activo', 'inactivo', 'active', 'suspended']))
+        && (!('authProvider' in data) || (data.authProvider is string && data.authProvider.size() <= 50))
+        && (!('lastLoginAt' in data) || (data.lastLoginAt is string && data.lastLoginAt.size() <= 60))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 60))
         && (!('migratedAt' in data) || (data.migratedAt is string && data.migratedAt.size() <= 60));
     }
 
@@ -122,10 +155,15 @@ service cloud.firestore {
       return data.nombre is string
         && data.nombre.size() > 0
         && data.nombre.size() <= 150
-        && data.ownerUid is string
-        && data.ownerUid.size() > 0
-        && data.ownerUid.size() <= 128
+        && (
+          (('ownerUid' in data) && data.ownerUid is string && data.ownerUid.size() > 0 && data.ownerUid.size() <= 128) ||
+          (('propietarioUid' in data) && data.propietarioUid is string && data.propietarioUid.size() > 0 && data.propietarioUid.size() <= 128)
+        )
         && (!('status' in data) || (data.status in ['active', 'suspended']))
+        && (!('estado' in data) || (data.estado in ['activo', 'inactivo', 'prueba']))
+        && (!('id' in data) || (data.id is string && data.id.size() <= 128))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 60))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 60))
         && (!('migratedFromLegacy' in data) || (data.migratedFromLegacy is bool));
     }
 
@@ -133,56 +171,137 @@ service cloud.firestore {
     // Collection Rules
     // =========================================================================
 
-    // 1. Config Collection Rules
+    // 1. Config Collection Rules (Scoped by tenantId / configId)
     match /config/{configId} {
-      allow get, list: if isSignedIn();
-      allow create: if isSignedIn() && isValidId(configId) && isValidConfig(incoming());
-      allow update: if isSignedIn() && isValidId(configId) && isValidConfig(incoming());
+      allow get: if isSignedIn() 
+        && isValidId(configId) 
+        && (configId == userTenantId() || isSameTenant(resource.data));
+      // Query Enforcer: listing must target documents of the user's tenant
+      allow list: if isSignedIn() 
+        && (configId == userTenantId() || isSameTenant(resource.data));
+      allow create: if isSignedIn() 
+        && isValidId(configId) 
+        && isValidConfig(incoming()) 
+        && (configId == userTenantId() || incoming().tenantId == userTenantId());
+      allow update: if isSignedIn() 
+        && isValidId(configId) 
+        && isValidConfig(incoming()) 
+        && (configId == userTenantId() || isSameTenant(existing()))
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId); // Tenant immutability
       allow delete: if false; // Persistent system configuration cannot be deleted
     }
 
-    // 2. Tiendas Collection Rules
+    // 2. Tiendas Collection Rules (Strict Multi-Tenant Isolation & Query Enforcer)
     match /tiendas/{tiendaId} {
-      allow get: if isSignedIn() && isValidId(tiendaId);
-      allow list: if isSignedIn();
-      allow create: if isSignedIn() && isValidId(tiendaId) && isValidTienda(incoming());
-      allow update: if isSignedIn() && isValidId(tiendaId) && isValidTienda(incoming());
-      allow delete: if isSignedIn() && isValidId(tiendaId);
+      allow get: if isSignedIn() 
+        && isValidId(tiendaId) 
+        && isSameTenant(resource.data);
+      // Query Enforcer: Query MUST include where('tenantId', '==', userTenantId())
+      allow list: if isSignedIn() 
+        && isSameTenant(resource.data);
+      allow create: if isSignedIn() 
+        && isValidId(tiendaId) 
+        && isValidTienda(incoming()) 
+        && isSameTenant(incoming());
+      allow update: if isSignedIn() 
+        && isValidId(tiendaId) 
+        && isValidTienda(incoming()) 
+        && isSameTenant(existing())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId); // Tenant immutability
+      allow delete: if isSignedIn() 
+        && isValidId(tiendaId) 
+        && isSameTenant(existing());
     }
 
-    // 3. Repartos Collection Rules
+    // 3. Repartos Collection Rules (Strict Multi-Tenant Isolation & Query Enforcer)
     match /repartos/{repartoId} {
-      allow get: if isSignedIn() && isValidId(repartoId);
-      allow list: if isSignedIn();
-      allow create: if isSignedIn() && isValidId(repartoId) && isValidReparto(incoming());
-      allow update: if isSignedIn() && isValidId(repartoId) && isValidReparto(incoming());
-      allow delete: if isSignedIn() && isValidId(repartoId);
+      allow get: if isSignedIn() 
+        && isValidId(repartoId) 
+        && isSameTenant(resource.data);
+      // Query Enforcer: Query MUST include where('tenantId', '==', userTenantId())
+      allow list: if isSignedIn() 
+        && isSameTenant(resource.data);
+      allow create: if isSignedIn() 
+        && isValidId(repartoId) 
+        && isValidReparto(incoming()) 
+        && isSameTenant(incoming());
+      allow update: if isSignedIn() 
+        && isValidId(repartoId) 
+        && isValidReparto(incoming()) 
+        && isSameTenant(existing())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId); // Tenant immutability
+      allow delete: if isSignedIn() 
+        && isValidId(repartoId) 
+        && isSameTenant(existing());
     }
 
-    // 4. Tenants Collection Rules
+    // 4. Tenants Collection Rules (Owned by Creator / Admin)
     match /tenants/{tenantId} {
-      allow get, list: if isSignedIn() && isValidId(tenantId);
-      allow create: if isSignedIn() && isValidId(tenantId) && isValidTenant(incoming());
-      allow update: if isSignedIn() && isValidId(tenantId) && isValidTenant(incoming());
+      allow get: if isSignedIn() 
+        && isValidId(tenantId) 
+        && (tenantId == userTenantId() || isTenantOwner(resource.data));
+      allow list: if isSignedIn() 
+        && (tenantId == userTenantId() || isTenantOwner(resource.data));
+      allow create: if isSignedIn() 
+        && isValidId(tenantId) 
+        && isValidTenant(incoming()) 
+        && isTenantOwner(incoming());
+      allow update: if isSignedIn() 
+        && isValidId(tenantId) 
+        && isValidTenant(incoming()) 
+        && isTenantOwner(existing())
+        // Owner UID cannot be maliciously changed
+        && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
+        && (!('propietarioUid' in existing()) || incoming().propietarioUid == existing().propietarioUid);
       allow delete: if false; // Tenants cannot be deleted
     }
 
-    // 5. Usuarios Collection Rules (Pillar 6: PII Isolation & Ownership)
+    // 5. Usuarios Collection Rules (Pillar 6: PII Isolation, Ownership & Tenant Scoping)
     match /usuarios/{usuarioId} {
       allow get: if isSignedIn() 
         && isValidId(usuarioId) 
-        && (request.auth.uid == usuarioId || (resource != null && resource.data.email == request.auth.token.email));
+        && (
+          request.auth.uid == usuarioId 
+          || (resource != null && resource.data.email == request.auth.token.email)
+          || (resource != null && isSameTenant(resource.data))
+        );
       allow list: if isSignedIn() 
-        && (resource.data.uid == request.auth.uid || resource.data.email == request.auth.token.email);
+        && (
+          resource.data.uid == request.auth.uid 
+          || resource.data.email == request.auth.token.email
+          || isSameTenant(resource.data)
+        );
       allow create: if isSignedIn() 
         && isValidId(usuarioId) 
-        && (request.auth.uid == usuarioId || incoming().email == request.auth.token.email) 
-        && isValidUsuario(incoming());
+        && isValidUsuario(incoming())
+        && (request.auth.uid == usuarioId || incoming().email == request.auth.token.email);
       allow update: if isSignedIn() 
         && isValidId(usuarioId) 
-        && (request.auth.uid == usuarioId || existing().email == request.auth.token.email) 
-        && isValidUsuario(incoming());
+        && isValidUsuario(incoming()) 
+        && (request.auth.uid == usuarioId || existing().email == request.auth.token.email)
+        // 1. Tenant Immutability: User cannot transfer themselves to another tenant
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId)
+        // 2. Role & Privilege Immutability: User cannot elevate their own role
+        && (!('role' in existing()) || incoming().role == existing().role)
+        && (!('rol' in existing()) || incoming().rol == existing().rol)
+        // 3. Security Fields Protection: Block injecting or mutating privilege flags
+        && (!('isAdmin' in incoming()) || (('isAdmin' in existing()) && incoming().isAdmin == existing().isAdmin))
+        && (!('admin' in incoming()) || (('admin' in existing()) && incoming().admin == existing().admin))
+        && (!('permissions' in incoming()) || (('permissions' in existing()) && incoming().permissions == existing().permissions))
+        && (!('permisos' in incoming()) || (('permisos' in existing()) && incoming().permisos == existing().permisos))
+        && (!('ownerUid' in incoming()) || (('ownerUid' in existing()) && incoming().ownerUid == existing().ownerUid))
+        && (!('propietarioUid' in incoming()) || (('propietarioUid' in existing()) && incoming().propietarioUid == existing().propietarioUid))
+        // 4. Core Identity Immutability
+        && (!('uid' in existing()) || incoming().uid == existing().uid)
+        && (!('userId' in existing()) || incoming().userId == existing().userId)
+        && (!('email' in existing()) || incoming().email == existing().email);
       allow delete: if false; // Profiles cannot be maliciously deleted
+    }
+
+    // 6. Global Catch-All: Deny any unmapped routes
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }
+
