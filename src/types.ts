@@ -15,6 +15,8 @@ export interface Tienda {
   activo: boolean;
   userId?: string;
   createdBy?: string;
+  tenantId?: string;
+  migratedAt?: string;
 }
 
 export interface FilaReparto {
@@ -56,6 +58,8 @@ export interface RepartoDia {
   updatedAt: string;
   userId?: string;
   createdBy?: string;
+  tenantId?: string;
+  migratedAt?: string;
 }
 
 export interface ConfigGeneral {
@@ -74,36 +78,38 @@ export interface ConfigGeneral {
   modoAltoContraste?: boolean;      // Modo alto contraste para exteriores/sol directo
   userId?: string;
   updatedBy?: string;
+  tenantId?: string;
+  migratedAt?: string;
 }
 
 export type UserRole = 'administrador' | 'repartidor' | 'produccion' | 'cajero';
 
 export interface Tenant {
-  id: string;
+  id: string; // tenantId
   nombre: string;
-  propietarioUid: string;
-  estado: 'activo' | 'suspendido' | 'prueba';
+  ownerUid: string;
   createdAt: string;
-  updatedAt: string;
-  plan?: string;
-  trialEndsAt?: string;
+  updatedAt?: string;
+  status: 'active' | 'suspended';
+  migratedFromLegacy?: boolean;
 }
 
 export interface UserAccount {
-  uid: string;
-  tenantId: string;
+  uid?: string;
+  userId?: string;
   email: string;
   nombre: string;
   role: UserRole;
-  status: 'activo' | 'inactivo';
-  tortilleria: string; // Nombre del negocio para compatibilidad
-  pin: string; // PIN de acceso rápido (texto plano temporalmente por compatibilidad)
+  tortilleria: string;
+  pin: string;
   photoURL?: string;
   authProvider?: string;
+  passwordHash?: string;
   isGuest?: boolean;
   lastLoginAt?: string;
-  createdAt: string;
-  updatedAt?: string;
+  createdAt?: string;
+  tenantId?: string;
+  migratedAt?: string;
 }
 
 export type IntegrityStatus = 'MATCH' | 'HASH_MISMATCH' | 'MISSING_IN_FIRESTORE' | 'MISSING_IN_LOCAL';

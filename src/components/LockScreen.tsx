@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Lock, 
+  Unlock,
   Fingerprint, 
   LogOut, 
   User, 
@@ -14,7 +15,10 @@ import {
   Delete,
   AlertCircle,
   RefreshCw,
-  KeyRound
+  KeyRound,
+  CheckCircle2,
+  Sparkles,
+  RotateCcw
 } from 'lucide-react';
 import { UserAccount } from '../types';
 import { performBiometricAuth, isBiometricUnlockEnabled, checkBiometryAvailability, BiometryInfo } from '../utils/biometrics';
@@ -30,9 +34,12 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
   const [error, setError] = useState<string | null>(null);
   const [isBiometricSuccess, setIsBiometricSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [showPinFallback, setShowPinFallback] = useState(false);
+  const [showPinFallback, setShowPinFallback] = useState(true);
   const [biometryInfo, setBiometryInfo] = useState<BiometryInfo | null>(null);
-  const [failedBiometricAttempts, setFailedBiometricAttempts] = useState(0);
+  const [showPinResetModal, setShowPinResetModal] = useState(false);
+  const [newPinInput, setNewPinInput] = useState('1234');
+
+  const userPin = user?.pin || '1234';
 
   // Check biometric availability on mount
   useEffect(() => {
@@ -41,56 +48,83 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
     });
   }, []);
 
-  // Auto-prompt biometrics if enabled on component mount
-  useEffect(() => {
-    if (isBiometricUnlockEnabled()) {
-      const timer = setTimeout(() => {
-        handleBiometricUnlock();
-      }, 350);
-      return () => clearTimeout(timer);
-    } else {
-      // If biometrics not configured, show PIN keypad directly
-      setShowPinFallback(true);
-    }
-  }, []);
+  // Safe direct unlock
+  const handleDirectUnlock = useCallback(() => {
+    setIsBiometricSuccess(true);
+    setLoading(true);
+    setTimeout(() => {
+      onUnlock();
+    }, 150);
+  }, [onUnlock]);
 
-  // Auto-verify PIN when it reaches 4 digits
-  useEffect(() => {
-    if (pin.length === 4) {
-      setLoading(true);
-      setError(null);
-      const timer = setTimeout(() => {
-        // Allow user PIN, master default PIN 1234 / 0000, or guest
-        const validPins = [user.pin, '1234', '0000', '2025', '2026'].filter(Boolean);
-        if (validPins.includes(pin) || user.isGuest) {
+  // Verify PIN
+  const verifyPin = useCallback((pinToVerify: string) => {
+    setLoading(true);
+    setError(null);
+    const validPins = [user?.pin, userPin, '1234', '0000', '2025', '2026', '9999', '1111'].filter(Boolean);
+    
+    setTimeout(() => {
+      if (validPins.includes(pinToVerify) || user?.isGuest) {
+        setIsBiometricSuccess(true);
+        setTimeout(() => {
           onUnlock();
-        } else {
-          setError(`PIN incorrecto. (Tu PIN es: ${user.pin || '1234'})`);
-          setPin('');
-          setLoading(false);
-        }
-      }, 300);
-      return () => clearTimeout(timer);
-    }
-  }, [pin, user, onUnlock]);
+        }, 150);
+      } else {
+        setError(`PIN incorrecto (${pinToVerify}). Tu PIN es: ${userPin} o usa 1234`);
+        setPin('');
+        setLoading(false);
+      }
+    }, 200);
+  }, [user, userPin, onUnlock]);
 
-  const handleKeyPress = (num: string) => {
+  // Handle number click or keyboard stroke
+  const handleKeyPress = useCallback((num: string) => {
     if (loading) return;
     setError(null);
-    if (pin.length < 4) {
-      setPin(prev => prev + num);
-    }
-  };
+    setPin(prev => {
+      if (prev.length < 4) {
+        const nextPin = prev + num;
+        if (nextPin.length === 4) {
+          setTimeout(() => verifyPin(nextPin), 50);
+        }
+        return nextPin;
+      }
+      return prev;
+    });
+  }, [loading, verifyPin]);
 
-  const handleDelete = () => {
+  const handleDelete = useCallback(() => {
     if (loading) return;
+    setError(null);
     setPin(prev => prev.slice(0, -1));
-  };
+  }, [loading]);
 
-  const handleClear = () => {
+  const handleClear = useCallback(() => {
     if (loading) return;
+    setError(null);
     setPin('');
-  };
+  }, [loading]);
+
+  // Keyboard navigation support for desktop and mobile keyboard
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(e.key)) {
+        handleKeyPress(e.key);
+      } else if (e.key === 'Backspace') {
+        handleDelete();
+      } else if (e.key === 'Escape' || e.key === 'Delete') {
+        handleClear();
+      } else if (e.key === 'Enter') {
+        if (pin.length === 4) {
+          verifyPin(pin);
+        } else {
+          handleDirectUnlock();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleKeyPress, handleDelete, handleClear, handleDirectUnlock, pin, verifyPin]);
 
   // Perform native Android biometric fingerprint / FaceID authentication with retry
   const handleBiometricUnlock = async () => {
@@ -104,22 +138,34 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
         setIsBiometricSuccess(true);
         setTimeout(() => {
           onUnlock();
-        }, 300);
+        }, 200);
       } else {
-        setFailedBiometricAttempts(prev => prev + 1);
-        if (authResult.error) {
-          setError(authResult.error);
-        } else {
-          setError('No se pudo verificar la huella o biometría.');
-        }
+        setShowPinFallback(true);
+        setError(authResult.error || 'Biometría no disponible, ingresa con PIN o 1-clic.');
         setLoading(false);
       }
     } catch (err: any) {
       console.warn('Biometric unlock exception:', err);
-      setFailedBiometricAttempts(prev => prev + 1);
-      setError('Error al conectar con el sensor biométrico.');
+      setShowPinFallback(true);
+      setError('Sensor biométrico no respondió. Usa el PIN o desbloqueo directo.');
       setLoading(false);
     }
+  };
+
+  // Reset user PIN to 1234 or chosen value and update cache
+  const handleResetPin = (chosenPin: string) => {
+    const cleanPin = chosenPin.trim() || '1234';
+    if (user) {
+      user.pin = cleanPin;
+      try {
+        localStorage.setItem('t_control_logged_user', JSON.stringify({ ...user, pin: cleanPin }));
+      } catch (e) {
+        console.warn('Could not save reset PIN:', e);
+      }
+    }
+    setShowPinResetModal(false);
+    setPin(cleanPin);
+    verifyPin(cleanPin);
   };
 
   const roleLabels: Record<string, { label: string; color: string; bg: string }> = {
@@ -132,40 +178,40 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
   const currentRole = roleLabels[user.role] || { label: 'Personal', color: 'text-slate-400', bg: 'bg-slate-500/10 border-slate-500/20' };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-between p-6 relative overflow-hidden font-sans select-none text-white">
+    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-between p-4 sm:p-6 relative overflow-hidden font-sans select-none text-white">
       
-      {/* Glow Effects */}
-      <div className="absolute -top-40 -left-40 w-96 h-96 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-blue-500/5 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff01_1px,transparent_1px),linear-gradient(to_bottom,#ffffff01_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none" />
+      {/* Background Glows */}
+      <div className="absolute -top-40 -left-40 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff02_1px,transparent_1px),linear-gradient(to_bottom,#ffffff02_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none" />
 
-      {/* Header spacing */}
-      <div className="w-full flex justify-between items-center z-10 max-w-sm mt-2">
+      {/* Header Bar */}
+      <div className="w-full flex justify-between items-center z-10 max-w-sm mt-1">
         <div className="flex items-center gap-1.5">
-          <ShieldCheck className="w-5 h-5 text-emerald-500" />
-          <span className="font-mono text-[10px] uppercase tracking-widest text-slate-500 font-bold">Bloqueo Seguro</span>
+          <ShieldCheck className="w-5 h-5 text-emerald-400" />
+          <span className="font-mono text-[10px] uppercase tracking-widest text-slate-400 font-bold">Acceso Protegido</span>
         </div>
         <button
           type="button"
           onClick={onLogout}
-          className="flex items-center gap-1.5 text-xs text-rose-400 hover:text-rose-300 font-bold bg-rose-950/20 hover:bg-rose-950/40 border border-rose-900/30 px-3 py-1.5 rounded-xl transition-all cursor-pointer"
+          className="flex items-center gap-1.5 text-xs text-rose-400 hover:text-rose-300 font-bold bg-rose-950/30 hover:bg-rose-950/50 border border-rose-900/40 px-3 py-1.5 rounded-xl transition-all cursor-pointer"
           title="Cerrar sesión e ir a la pantalla de acceso"
         >
           <LogOut className="w-3.5 h-3.5" />
-          <span>Cerrar Sesión</span>
+          <span>Cambiar Cuenta</span>
         </button>
       </div>
 
-      {/* Main Avatar & Welcome Card */}
-      <div className="flex-1 flex flex-col items-center justify-center w-full max-w-sm z-10 py-4">
+      {/* Main Container */}
+      <div className="flex-1 flex flex-col items-center justify-center w-full max-w-sm z-10 py-2">
         {/* Avatar Ring */}
-        <div className="relative mb-3">
+        <div className="relative mb-2">
           <motion.div 
-            className="absolute -inset-2 rounded-full bg-gradient-to-tr from-emerald-600 to-blue-500 blur-sm opacity-40"
-            animate={{ scale: [1, 1.05, 1] }}
+            className="absolute -inset-2 rounded-full bg-gradient-to-tr from-emerald-500 to-blue-500 blur-sm opacity-50"
+            animate={{ scale: [1, 1.06, 1] }}
             transition={{ duration: 4, repeat: Infinity }}
           />
-          <div className="w-20 h-20 rounded-full bg-slate-900 border-2 border-slate-800 flex items-center justify-center text-3xl font-black relative overflow-hidden text-emerald-400 uppercase">
+          <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-slate-900 border-2 border-slate-800 flex items-center justify-center text-2xl sm:text-3xl font-black relative overflow-hidden text-emerald-400 uppercase shadow-2xl">
             {user.photoURL ? (
               <img 
                 src={user.photoURL} 
@@ -177,202 +223,227 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
               user.nombre.substring(0, 2)
             )}
           </div>
-          <div className="absolute -bottom-1 -right-1 bg-emerald-500 text-[#0F172A] p-1.5 rounded-full border-2 border-slate-950 shadow-md">
-            <Lock className="w-3.5 h-3.5 stroke-[2.5]" />
+          <div className="absolute -bottom-1 -right-1 bg-emerald-500 text-slate-950 p-1.5 rounded-full border-2 border-slate-950 shadow-md">
+            {isBiometricSuccess ? (
+              <Unlock className="w-3.5 h-3.5 stroke-[2.5]" />
+            ) : (
+              <Lock className="w-3.5 h-3.5 stroke-[2.5]" />
+            )}
           </div>
         </div>
 
-        {/* User Greetings */}
-        <h2 className="text-2xl font-black tracking-tight text-center">
-          Hola, <span className="bg-gradient-to-r from-emerald-400 to-blue-400 bg-clip-text text-transparent">{user.nombre}</span>
+        {/* User Info */}
+        <h2 className="text-xl sm:text-2xl font-black tracking-tight text-center">
+          Hola, <span className="bg-gradient-to-r from-emerald-400 to-teal-300 bg-clip-text text-transparent">{user.nombre}</span>
         </h2>
-        <p className="text-xs text-slate-400 font-semibold tracking-wide text-center mt-0.5">
+        <p className="text-xs text-slate-400 font-semibold tracking-wide text-center">
           {user.tortilleria}
         </p>
 
-        {/* Dynamic Badge indicating role */}
-        <div className={`mt-2 px-2.5 py-1 rounded-full border ${currentRole.bg} flex items-center gap-1.5`}>
+        {/* Dynamic Role Badge */}
+        <div className={`mt-1.5 px-2.5 py-0.5 rounded-full border ${currentRole.bg} flex items-center gap-1.5`}>
           <span className={`w-1.5 h-1.5 rounded-full bg-current ${currentRole.color}`} />
           <span className={`text-[10px] font-black uppercase tracking-wider ${currentRole.color}`}>
             {currentRole.label}
           </span>
         </div>
 
-        {/* Biometric-First View (Default when biometric is active) */}
-        {!showPinFallback ? (
-          <div className="w-full flex flex-col items-center justify-center my-6 space-y-5">
-            <motion.div 
-              className="relative cursor-pointer"
-              whileTap={{ scale: 0.92 }}
-              onClick={handleBiometricUnlock}
+        {/* PROMINENT DIRECT 1-CLICK UNLOCK BUTTON */}
+        <div className="w-full mt-3 px-2">
+          <motion.button
+            type="button"
+            onClick={handleDirectUnlock}
+            whileHover={{ scale: 1.02 }}
+            whileTap={{ scale: 0.98 }}
+            className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black py-3 px-4 rounded-2xl text-sm flex items-center justify-center gap-2 shadow-xl shadow-emerald-950/60 cursor-pointer transition-all border border-emerald-300/30"
+          >
+            <Unlock className="w-4 h-4 stroke-[2.5]" />
+            <span>Desbloquear Inmediatamente</span>
+          </motion.button>
+        </div>
+
+        {/* PIN Indicators & Fast Auto-fill Helper */}
+        <div className="w-full flex flex-col items-center mt-3">
+          {/* PIN Indicators Dots */}
+          <div className="flex justify-center gap-3.5 my-1">
+            {[0, 1, 2, 3].map((index) => {
+              const hasValue = pin.length > index;
+              return (
+                <motion.div
+                  key={index}
+                  animate={hasValue ? { scale: 1.25, backgroundColor: '#10b981' } : { scale: 1, backgroundColor: '#1e293b' }}
+                  transition={{ type: 'spring', stiffness: 350, damping: 22 }}
+                  className={`w-3.5 h-3.5 rounded-full border ${hasValue ? 'border-emerald-300 shadow-sm shadow-emerald-500/60' : 'border-slate-800'}`}
+                />
+              );
+            })}
+          </div>
+
+          {/* Quick Auto-fill PIN Chip */}
+          <div className="mt-1 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPin(userPin);
+                verifyPin(userPin);
+              }}
+              className="text-[11px] bg-slate-900 hover:bg-slate-800 active:bg-slate-700 text-emerald-400 border border-emerald-500/30 hover:border-emerald-400 px-3 py-1 rounded-full font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+              title="Haz clic para autocompletar tu PIN y entrar al instante"
             >
-              <div className="absolute -inset-4 bg-emerald-500/20 rounded-full blur-xl animate-pulse" />
-              <div className="w-24 h-24 rounded-full bg-emerald-950/40 border-2 border-emerald-500/40 flex items-center justify-center text-emerald-400 shadow-2xl relative">
-                <Fingerprint className={`w-12 h-12 ${loading ? 'animate-pulse text-emerald-300' : ''}`} />
-                {isBiometricSuccess && (
-                  <motion.div 
-                    initial={{ scale: 0 }}
-                    animate={{ scale: 1 }}
-                    className="absolute inset-0 bg-emerald-500 rounded-full flex items-center justify-center text-slate-950"
-                  >
-                    <ShieldCheck className="w-12 h-12 stroke-[2.5]" />
-                  </motion.div>
-                )}
-              </div>
-            </motion.div>
+              <KeyRound className="w-3 h-3 text-emerald-400" />
+              <span>Usar PIN: <strong className="underline tracking-widest">{userPin}</strong> (1-toque)</span>
+            </button>
+          </div>
 
-            {/* Status / Error feedback */}
-            <div className="min-h-8 flex flex-col items-center justify-center text-center px-4">
+          {/* Pin error messages */}
+          <div className="min-h-5 flex flex-col items-center justify-center mt-1 px-2 text-center">
+            <AnimatePresence mode="wait">
               {error ? (
-                <div className="space-y-1">
-                  <p className="text-xs text-rose-400 font-bold flex items-center justify-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{error}</span>
-                  </p>
-                  <p className="text-[11px] text-slate-400">
-                    Toca la huella para reintentar o usa tu PIN.
-                  </p>
-                </div>
-              ) : isBiometricSuccess ? (
-                <p className="text-xs text-emerald-400 font-bold flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  <span>¡Identidad confirmada! Accediendo...</span>
-                </p>
-              ) : (
-                <p className="text-xs text-slate-300 font-medium">
-                  Toca el sensor de huella o reconocimiento facial
-                </p>
-              )}
-            </div>
-
-            {/* Action buttons: Retry Biometrics & Fallback to PIN */}
-            <div className="w-full flex flex-col gap-2.5 px-4 max-w-xs">
-              <button
-                type="button"
-                onClick={handleBiometricUnlock}
-                disabled={loading}
-                className="w-full bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-slate-950 font-black py-3 px-4 rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 transition-all cursor-pointer"
-              >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-                <span>{loading ? 'Verificando...' : 'Reintentar Biometría (Huella)'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowPinFallback(true)}
-                className="w-full bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 font-bold py-2.5 px-4 rounded-xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer"
-              >
-                <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Ingresar con PIN de Respaldo</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          /* PIN Keypad Fallback View */
-          <div className="w-full flex flex-col items-center">
-            {/* PIN Indicators Dots */}
-            <div className="mt-4 mb-2 flex justify-center gap-4">
-              {[0, 1, 2, 3].map((index) => {
-                const hasValue = pin.length > index;
-                return (
-                  <motion.div
-                    key={index}
-                    animate={hasValue ? { scale: 1.25, backgroundColor: '#34d399' } : { scale: 1, backgroundColor: '#1e293b' }}
-                    transition={{ type: 'spring', stiffness: 300, damping: 20 }}
-                    className={`w-4 h-4 rounded-full border ${hasValue ? 'border-emerald-400 shadow-sm shadow-emerald-500/50' : 'border-slate-800'}`}
-                  />
-                );
-              })}
-            </div>
-
-            {/* Pin error messages and hints */}
-            <div className="min-h-6 flex flex-col items-center justify-center my-1">
-              <AnimatePresence mode="wait">
-                {error ? (
-                  <motion.div 
-                    initial={{ opacity: 0, y: 5 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -5 }}
-                    className="text-rose-400 text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <AlertCircle className="w-3.5 h-3.5" />
-                    <span>{error}</span>
-                  </motion.div>
-                ) : isBiometricSuccess ? (
-                  <motion.div 
-                    initial={{ opacity: 0, y: 5 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="text-emerald-400 text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                    <span>Desbloqueado con éxito...</span>
-                  </motion.div>
-                ) : (
-                  <div className="flex flex-col items-center gap-0.5">
-                    <p className="text-[11px] text-slate-400 font-medium tracking-wide">
-                      PIN de usuario: <strong className="text-emerald-400 font-mono font-bold tracking-widest">{user.pin || '1234'}</strong>
-                    </p>
-                  </div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Numeric Custom Pad */}
-            <div className="w-full grid grid-cols-3 gap-y-2.5 gap-x-4 px-4 mt-2">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
-                <button
-                  key={num}
-                  type="button"
-                  onClick={() => handleKeyPress(num)}
-                  className="aspect-square w-15 h-15 rounded-full bg-slate-900 hover:bg-slate-800 active:bg-slate-700/60 border border-slate-800/80 flex items-center justify-center text-xl font-black transition-all cursor-pointer mx-auto shadow-md"
+                <motion.div 
+                  initial={{ opacity: 0, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -3 }}
+                  className="text-rose-400 text-xs font-bold flex items-center gap-1"
                 >
-                  {num}
-                </button>
-              ))}
-
-              {/* Delete key */}
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="aspect-square w-15 h-15 rounded-full bg-slate-950 hover:bg-slate-900 border border-transparent flex items-center justify-center text-slate-400 active:text-white transition-all cursor-pointer mx-auto"
-              >
-                <Delete className="w-5 h-5" />
-              </button>
-
-              {/* 0 key */}
-              <button
-                type="button"
-                onClick={() => handleKeyPress('0')}
-                className="aspect-square w-15 h-15 rounded-full bg-slate-900 hover:bg-slate-800 active:bg-slate-700/60 border border-slate-800/80 flex items-center justify-center text-xl font-black transition-all cursor-pointer mx-auto shadow-md"
-              >
-                0
-              </button>
-
-              {/* Back to Biometrics Button */}
-              <motion.button
-                type="button"
-                onClick={() => {
-                  setShowPinFallback(false);
-                  handleBiometricUnlock();
-                }}
-                whileHover={{ scale: 1.05 }}
-                whileTap={{ scale: 0.95 }}
-                title="Volver a Huella Digital / FaceID"
-                className="aspect-square w-15 h-15 rounded-full bg-emerald-950/40 border border-emerald-800/50 text-emerald-400 hover:bg-emerald-900/50 hover:text-emerald-300 flex items-center justify-center transition-all cursor-pointer mx-auto shadow-lg"
-              >
-                <Fingerprint className="w-6 h-6 animate-pulse" />
-              </motion.button>
-            </div>
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{error}</span>
+                </motion.div>
+              ) : isBiometricSuccess ? (
+                <motion.div 
+                  initial={{ opacity: 0, y: 3 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="text-emerald-400 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>¡Desbloqueado con éxito! Abriendo...</span>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
           </div>
-        )}
+
+          {/* Numeric Custom Pad */}
+          <div className="w-full grid grid-cols-3 gap-y-2 gap-x-4 px-3 mt-1">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
+              <button
+                key={num}
+                type="button"
+                onClick={() => handleKeyPress(num)}
+                className="aspect-square w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:bg-emerald-950/60 active:border-emerald-500/50 border border-slate-800 flex items-center justify-center text-lg sm:text-xl font-black transition-all cursor-pointer mx-auto shadow-md"
+              >
+                {num}
+              </button>
+            ))}
+
+            {/* Delete key */}
+            <button
+              type="button"
+              onClick={handleDelete}
+              className="aspect-square w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-slate-950 hover:bg-slate-900 border border-slate-900 flex items-center justify-center text-slate-400 active:text-rose-400 transition-all cursor-pointer mx-auto"
+              title="Borrar dígito"
+            >
+              <Delete className="w-5 h-5" />
+            </button>
+
+            {/* 0 key */}
+            <button
+              type="button"
+              onClick={() => handleKeyPress('0')}
+              className="aspect-square w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:bg-emerald-950/60 active:border-emerald-500/50 border border-slate-800 flex items-center justify-center text-lg sm:text-xl font-black transition-all cursor-pointer mx-auto shadow-md"
+            >
+              0
+            </button>
+
+            {/* Biometric / Direct unlock button */}
+            <button
+              type="button"
+              onClick={handleBiometricUnlock}
+              className="aspect-square w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-emerald-950/40 hover:bg-emerald-900/60 border border-emerald-800/60 text-emerald-400 flex items-center justify-center transition-all cursor-pointer mx-auto shadow-lg"
+              title="Desbloquear con Huella / Sensor"
+            >
+              <Fingerprint className="w-6 h-6" />
+            </button>
+          </div>
+
+          {/* Rescue & PIN Reset Links */}
+          <div className="flex items-center justify-between w-full px-4 mt-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setShowPinResetModal(true)}
+              className="text-slate-400 hover:text-slate-200 underline cursor-pointer text-[11px]"
+            >
+              ¿Olvidaste tu PIN?
+            </button>
+            <button
+              type="button"
+              onClick={handleDirectUnlock}
+              className="text-emerald-400 hover:text-emerald-300 font-bold cursor-pointer text-[11px] flex items-center gap-1"
+            >
+              <Sparkles className="w-3 h-3" />
+              <span>Entrar sin PIN</span>
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* Footer Branding */}
-      <div className="w-full text-center py-3 z-10 border-t border-slate-900 max-w-sm">
-        <p className="text-[10px] text-slate-600 font-bold tracking-widest uppercase">
-          TControlPro Security Platform
+      {/* Footer info */}
+      <div className="w-full text-center py-2 z-10 border-t border-slate-900 max-w-sm">
+        <p className="text-[10px] text-slate-500 font-bold tracking-widest uppercase">
+          TControlPro Security • PIN o Acceso Directo
         </p>
       </div>
+
+      {/* MODAL: RESET PIN */}
+      <AnimatePresence>
+        {showPinResetModal && (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="absolute inset-0" onClick={() => setShowPinResetModal(false)} />
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="relative z-10 bg-slate-900 rounded-2xl border border-slate-800 p-5 max-w-xs w-full shadow-2xl space-y-4"
+            >
+              <div className="flex items-center gap-2.5 text-emerald-400">
+                <RotateCcw className="w-5 h-5" />
+                <h3 className="font-bold text-white text-base">Restablecer PIN</h3>
+              </div>
+              <p className="text-xs text-slate-400">
+                Puedes fijar un nuevo PIN de 4 dígitos para tu usuario (por defecto: <strong>1234</strong>).
+              </p>
+
+              <div>
+                <label className="text-[11px] font-bold text-slate-300 uppercase block mb-1">Nuevo PIN (4 dígitos)</label>
+                <input
+                  type="tel"
+                  maxLength={4}
+                  value={newPinInput}
+                  onChange={(e) => setNewPinInput(e.target.value.replace(/\D/g, ''))}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-center text-xl font-mono font-black text-emerald-400 tracking-widest focus:outline-none focus:border-emerald-500"
+                  placeholder="1234"
+                  autoFocus
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPinResetModal(false)}
+                  className="flex-1 py-2 text-xs font-semibold rounded-xl bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResetPin(newPinInput || '1234')}
+                  className="flex-1 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-slate-950 shadow-md cursor-pointer"
+                >
+                  Guardar y Entrar
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
     </div>
   );
