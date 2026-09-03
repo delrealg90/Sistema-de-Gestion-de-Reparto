@@ -14,6 +14,7 @@ import {
   reauthenticateWithPopup,
   getRedirectResult,
   onAuthStateChanged,
+  getIdToken,
   User as FirebaseUser
 } from 'firebase/auth';
 import { 
@@ -645,6 +646,37 @@ export function getCurrentUser(): FirebaseUser | null {
  */
 export function getCurrentUserId(): string | null {
   return getFirebaseAuth().currentUser?.uid || null;
+}
+
+/**
+ * Validate and get the ID token of the current or specified Firebase Auth user.
+ * If forceRefresh is true, requests an updated token directly from Firebase Auth servers.
+ * Throws an error if expired, revoked or user disabled.
+ */
+export async function getToken(user?: FirebaseUser | null, forceRefresh: boolean = false): Promise<string | null> {
+  const activeAuth = getFirebaseAuth();
+  const targetUser = user ?? activeAuth.currentUser;
+  if (!targetUser) {
+    return null;
+  }
+  return await getIdToken(targetUser, forceRefresh);
+}
+
+/**
+ * Wait until Firebase Auth has initialized its persistence state
+ */
+export async function authReady(): Promise<void> {
+  const activeAuth = getFirebaseAuth();
+  if (typeof (activeAuth as any).authStateReady === 'function') {
+    await (activeAuth as any).authStateReady();
+  } else {
+    await new Promise<void>((resolve) => {
+      const unsub = onAuthStateChanged(activeAuth, () => {
+        unsub();
+        resolve();
+      });
+    });
+  }
 }
 
 /**

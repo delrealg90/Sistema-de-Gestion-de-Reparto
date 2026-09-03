@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { doc, setDoc } from 'firebase/firestore';
 import { 
   initializeStorage, 
   getConfig, 
@@ -77,7 +78,9 @@ import {
   checkAuthRedirectResult,
   getUserProfile,
   forceSyncDatabase,
-  listenPOSVentas
+  listenPOSVentas,
+  createTenant,
+  db
 } from './lib/firebase';
 
 export default function App() {
@@ -99,7 +102,61 @@ export default function App() {
     }
     return null;
   });
-  const [isLocked, setIsLocked] = useState(true);
+
+  // Keep a stable ref to avoid stale closures in listeners
+  const userRef = useRef<UserAccount | null>(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  // Unlock state: do not abruptly lock out active sessions on refresh
+  const [isLocked, setIsLocked] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      const isUnlocked = sessionStorage.getItem('t_control_session_unlocked');
+      if (isUnlocked === 'true') {
+        return false;
+      }
+      const stored = localStorage.getItem('t_control_logged_user');
+      if (stored) {
+        sessionStorage.setItem('t_control_session_unlocked', 'true');
+        return false;
+      }
+      return false;
+    }
+    return false;
+  });
+
+  // Dedicated user session synchronizer (keeps localStorage, sessionStorage, and state in harmony)
+  const persistUserSession = useCallback((updatedUser: UserAccount | null) => {
+    if (updatedUser) {
+      const sanitizedUser: UserAccount = {
+        ...updatedUser,
+        tenantId: updatedUser.tenantId || 'tenant_demo_pro',
+        status: updatedUser.status || 'activo'
+      };
+      userRef.current = sanitizedUser;
+      localStorage.setItem('t_control_logged_user', JSON.stringify(sanitizedUser));
+      sessionStorage.setItem('t_control_session_unlocked', 'true');
+
+      try {
+        const rawAccounts = localStorage.getItem('t_control_accounts');
+        const accounts: UserAccount[] = rawAccounts ? JSON.parse(rawAccounts) : [];
+        const filtered = accounts.filter(
+          a => a.email?.toLowerCase() !== sanitizedUser.email?.toLowerCase() && a.uid !== sanitizedUser.uid
+        );
+        localStorage.setItem('t_control_accounts', JSON.stringify([...filtered, sanitizedUser]));
+      } catch (e) {
+        console.warn('Error updating accounts cache:', e);
+      }
+
+      setUser(sanitizedUser);
+    } else {
+      userRef.current = null;
+      localStorage.removeItem('t_control_logged_user');
+      sessionStorage.removeItem('t_control_session_unlocked');
+      setUser(null);
+    }
+  }, []);
 
   // Simplified 4-Tab core layout
   const [activeTab, setActiveTab] = useState<'control' | 'reparto' | 'operaciones' | 'tiendas'>('reparto');
@@ -379,60 +436,141 @@ export default function App() {
     }
   }, [user?.tenantId]);
 
-  // Listen to Firebase auth state changes to keep user in sync and handle Google sign-in/redirect seamlessly
+  // Robust Session State Synchronization (Firebase Auth <-> Local Session & Multi-tab)
   useEffect(() => {
-    // 1. Process any pending OAuth redirect result
+    // 1. Process any pending OAuth redirect result safely
     checkAuthRedirectResult().then((redirectUser) => {
       if (redirectUser) {
-        setUser(redirectUser);
+        persistUserSession(redirectUser);
         setIsLocked(false);
-        localStorage.setItem('t_control_logged_user', JSON.stringify(redirectUser));
+      }
+    }).catch((err) => {
+      console.warn('OAuth redirect check warning:', err);
+    });
+
+    // 2. Real-time Firebase Auth listener with conflict prevention
+    const unsubscribe = onAuthUserChanged(async (firebaseUser) => {
+      const activeLocalUser = userRef.current;
+
+      if (firebaseUser) {
+        // Case A: No active user stored locally -> Restore from Firebase
+        if (!activeLocalUser) {
+          try {
+            const profile = await getUserProfile(firebaseUser.uid);
+            if (profile) {
+              if (profile.status === 'inactivo') {
+                await logoutFirebase().catch(console.warn);
+                return;
+              }
+              persistUserSession(profile);
+              setIsLocked(false);
+            } else {
+              // Self-heal missing Firestore profile with its own generated tenant
+              const autoTenantId = await createTenant('Mi Tortillería', firebaseUser.uid);
+              const autoProfile: UserAccount = {
+                uid: firebaseUser.uid,
+                tenantId: autoTenantId,
+                email: firebaseUser.email || '',
+                nombre: firebaseUser.displayName || 'Usuario de Google',
+                role: 'administrador',
+                status: 'activo',
+                tortilleria: 'Mi Tortillería',
+                pin: Math.floor(1000 + Math.random() * 9000).toString(),
+                photoURL: firebaseUser.photoURL || '',
+                authProvider: firebaseUser.providerData?.[0]?.providerId || 'google.com',
+                lastLoginAt: new Date().toISOString(),
+                createdAt: new Date().toISOString()
+              };
+              await setDoc(doc(db, 'usuarios', firebaseUser.uid), autoProfile).catch(console.warn);
+              persistUserSession(autoProfile);
+              setIsLocked(false);
+            }
+          } catch (e) {
+            console.warn('Error hydrating Firebase Auth session to local state:', e);
+          }
+          return;
+        }
+
+        // Case B: Active local user already exists
+        const isDemoLocalUser = activeLocalUser.email === 'admin@tcontrolpro.com' || activeLocalUser.uid === 'admin_demo_default';
+        if (isDemoLocalUser) {
+          // Do NOT let a background Google session stomp over the active Demo Admin
+          return;
+        }
+
+        const isSameAccount = activeLocalUser.uid === firebaseUser.uid || 
+          (activeLocalUser.email && firebaseUser.email && activeLocalUser.email.toLowerCase() === firebaseUser.email.toLowerCase());
+
+        if (isSameAccount) {
+          // Keep profile fresh in background, preserving existing tenantId
+          try {
+            const freshProfile = await getUserProfile(firebaseUser.uid);
+            if (freshProfile) {
+              if (freshProfile.status === 'inactivo') {
+                await logoutFirebase().catch(console.warn);
+                persistUserSession(null);
+                alert('Tu cuenta ha sido desactivada por el administrador.');
+                return;
+              }
+              const merged: UserAccount = {
+                ...activeLocalUser,
+                ...freshProfile,
+                tenantId: freshProfile.tenantId || activeLocalUser.tenantId || 'tenant_demo_pro',
+                photoURL: freshProfile.photoURL || firebaseUser.photoURL || activeLocalUser.photoURL
+              };
+              persistUserSession(merged);
+            }
+          } catch (e) {
+            console.warn('Error refreshing active profile:', e);
+          }
+        } else if (activeLocalUser.authProvider === 'google.com') {
+          // User switched accounts via Google popup
+          try {
+            const profile = await getUserProfile(firebaseUser.uid);
+            if (profile && profile.status !== 'inactivo') {
+              persistUserSession(profile);
+              setIsLocked(false);
+            }
+          } catch (e) {
+            console.warn('Error switching Google account:', e);
+          }
+        }
+      } else {
+        // firebaseUser is null:
+        // NEVER log out active local sessions (PIN, offline, or demo) on transient or initial null states!
+        // Explicit logouts are handled solely through handleLogout().
       }
     });
 
-    // 2. Real-time Firebase Auth listener
-    const unsubscribe = onAuthUserChanged(async (firebaseUser) => {
-      if (firebaseUser) {
-        if (!user || user.isGuest || user.uid !== firebaseUser.uid) {
-          const profile = await getUserProfile(firebaseUser.uid);
-          const activeAccount: UserAccount = profile || {
-            uid: firebaseUser.uid,
-            tenantId: '', // Default for legacy/guest
-            email: firebaseUser.email || '',
-            nombre: firebaseUser.displayName || 'Usuario de Google',
-            role: 'administrador',
-            status: 'activo',
-            tortilleria: 'Mi Tortillería de Reparto',
-            pin: Math.floor(1000 + Math.random() * 9000).toString(),
-            photoURL: firebaseUser.photoURL || '',
-            authProvider: 'google.com',
-            lastLoginAt: new Date().toISOString(),
-            createdAt: new Date().toISOString()
-          };
-          setUser(activeAccount);
-          setIsLocked(false);
-          localStorage.setItem('t_control_logged_user', JSON.stringify(activeAccount));
-          
+    // 3. Multi-tab synchronization
+    const handleStorageEvent = (event: StorageEvent) => {
+      if (event.key === 't_control_logged_user') {
+        if (event.newValue) {
           try {
-            const rawAccounts = localStorage.getItem('t_control_accounts');
-            const accounts: UserAccount[] = rawAccounts ? JSON.parse(rawAccounts) : [];
-            const filtered = accounts.filter(a => a.email.toLowerCase() !== activeAccount.email.toLowerCase());
-            localStorage.setItem('t_control_accounts', JSON.stringify([...filtered, activeAccount]));
+            const parsed = JSON.parse(event.newValue);
+            if (parsed && parsed.uid !== userRef.current?.uid) {
+              userRef.current = parsed;
+              setUser(parsed);
+              setIsLocked(false);
+            }
           } catch (e) {
-            console.warn('Error updating accounts cache:', e);
+            console.warn('Failed to parse updated user from storage event:', e);
           }
-        } else if (!user.photoURL && firebaseUser.photoURL) {
-          const updatedUser: UserAccount = {
-            ...user,
-            photoURL: firebaseUser.photoURL
-          };
-          setUser(updatedUser);
-          localStorage.setItem('t_control_logged_user', JSON.stringify(updatedUser));
+        } else if (!event.newValue && userRef.current) {
+          // Session closed in another tab
+          userRef.current = null;
+          setUser(null);
+          setIsLocked(false);
         }
       }
-    });
-    return () => unsubscribe();
-  }, [user]);
+    };
+    window.addEventListener('storage', handleStorageEvent);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('storage', handleStorageEvent);
+    };
+  }, [persistUserSession]);
 
   const userSyncKey = user && !user.isGuest ? (user.tenantId || user.uid) : null;
   const hasSeededRef = useRef(false);
@@ -497,13 +635,12 @@ export default function App() {
   }, [userSyncKey]);
 
   const handleLogout = async () => {
-    localStorage.removeItem('t_control_logged_user');
+    persistUserSession(null);
     try {
       await logoutFirebase();
     } catch (err) {
       console.warn('Firebase logout warning:', err);
     }
-    setUser(null);
     setIsLocked(false);
     setShowAppLogoutModal(false);
   };
@@ -527,7 +664,10 @@ export default function App() {
     return (
       <>
         <AuthScreen 
-          onSuccess={(userInfo) => { setUser(userInfo as any); setIsLocked(false); }} 
+          onSuccess={(userInfo) => { 
+            persistUserSession(userInfo as any); 
+            setIsLocked(false); 
+          }} 
           isOnline={isOnline} 
           onOpenShareModal={() => setIsShareModalOpen(true)}
           onOpenInstallModal={() => setIsInstallModalOpen(true)}
