@@ -55,6 +55,12 @@ service cloud.firestore {
       );
     }
 
+    function isTenantAdmin() {
+      return isSignedIn() && hasUserProfile() && (
+        userProfileDoc().role == 'admin' || userProfileDoc().role == 'administrador'
+      );
+    }
+
     // Pillar 2: Validation Blueprints (Anti-Update-Gap)
 
     function isValidConfig(data) {
@@ -167,6 +173,71 @@ service cloud.firestore {
         && (!('migratedFromLegacy' in data) || (data.migratedFromLegacy is bool));
     }
 
+    function isValidPOSItem(item) {
+      return item is map 
+        && ('id' in item) && item.id is string && item.id.size() > 0 && item.id.size() <= 128
+        && ('nombre' in item) && item.nombre is string && item.nombre.size() > 0 && item.nombre.size() <= 120
+        && ('precio' in item) && item.precio is number && item.precio >= 0
+        && ('cantidad' in item) && item.cantidad is number && item.cantidad >= 0
+        && (!('esPorPeso' in item) || item.esPorPeso is bool)
+        && ('subtotal' in item) && item.subtotal is number && item.subtotal >= 0;
+    }
+
+    function isCompletedVentaImmutable() {
+      return incoming().total == existing().total
+        && incoming().items == existing().items
+        && incoming().metodoPago == existing().metodoPago
+        && incoming().tenantId == existing().tenantId
+        && (!('subtotal' in existing()) || incoming().subtotal == existing().subtotal)
+        && (!('pagoCon' in existing()) || incoming().pagoCon == existing().pagoCon)
+        && (!('cambio' in existing()) || incoming().cambio == existing().cambio)
+        && (!('cajeroUid' in existing()) || incoming().cajeroUid == existing().cajeroUid)
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt);
+    }
+
+    function isValidVenta(data) {
+      return data.tenantId is string 
+        && data.tenantId.size() > 0 
+        && data.tenantId.size() <= 128
+        && data.total is number 
+        && data.total >= 0
+        && (!('subtotal' in data) || (data.subtotal is number && data.subtotal >= 0))
+        && data.metodoPago is string 
+        && (data.metodoPago in ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA'])
+        && data.items is list 
+        && data.items.size() > 0
+        && data.items.size() <= 100
+        && isValidPOSItem(data.items[0])
+        // Cash payment math coherency
+        && (
+          data.metodoPago != 'EFECTIVO' || (
+            (!('pagoCon' in data) || (data.pagoCon is number && data.pagoCon >= data.total)) &&
+            (!('cambio' in data) || (data.cambio is number && data.cambio >= 0 && (!('pagoCon' in data) || data.cambio <= data.pagoCon)))
+          )
+        )
+        // Electronic payment change must be 0
+        && (
+          data.metodoPago == 'EFECTIVO' || (
+            (!('cambio' in data) || data.cambio == 0)
+          )
+        )
+        && (!('cajero' in data) || (data.cajero is string && data.cajero.size() <= 120))
+        && (!('cajeroUid' in data) || (data.cajeroUid is string && data.cajeroUid.size() <= 128))
+        && (!('userId' in data) || (data.userId is string && data.userId.size() <= 128))
+        && (!('estado' in data) || (data.estado in ['COMPLETADA', 'CANCELADA']))
+        && (!('totalKgTortilla' in data) || (data.totalKgTortilla is number && data.totalKgTortilla >= 0))
+        && (!('totalKgMasa' in data) || (data.totalKgMasa is number && data.totalKgMasa >= 0))
+        && (!('totalTotopos' in data) || (data.totalTotopos is number && data.totalTotopos >= 0))
+        && (!('totalSalsas' in data) || (data.totalSalsas is number && data.totalSalsas >= 0))
+        && (!('totalFrijol' in data) || (data.totalFrijol is number && data.totalFrijol >= 0))
+        && (!('synced' in data) || (data.synced is bool))
+        && (!('syncStatus' in data) || (data.syncStatus in ['PENDIENTE', 'SINCRONIZANDO', 'SINCRONIZADA', 'ERROR']))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 60))
+        && (!('lastSyncedAt' in data) || (data.lastSyncedAt is string && data.lastSyncedAt.size() <= 60))
+        && (!('fechaCompleta' in data) || (data.fechaCompleta is string && data.fechaCompleta.size() <= 60))
+        && (!('fechaHora' in data) || (data.fechaHora is string && data.fechaHora.size() <= 60));
+    }
+
     // =========================================================================
     // Collection Rules
     // =========================================================================
@@ -235,7 +306,43 @@ service cloud.firestore {
         && isSameTenant(existing());
     }
 
-    // 4. Tenants Collection Rules (Owned by Creator / Admin)
+    // 4. Ventas Mostrador (POS) Collection Rules (Strict Multi-Tenant Isolation, Terminal State Locking & Admin Deletion)
+    match /ventas/{ventaId} {
+      allow get: if isSignedIn() 
+        && isValidId(ventaId) 
+        && isSameTenant(resource.data);
+      // Query Enforcer: Query MUST include where('tenantId', '==', userTenantId())
+      allow list: if isSignedIn() 
+        && isSameTenant(resource.data);
+      allow create: if isSignedIn() 
+        && isValidId(ventaId) 
+        && isValidVenta(incoming()) 
+        && isSameTenant(incoming());
+      allow update: if isSignedIn() 
+        && isValidId(ventaId) 
+        && isValidVenta(incoming()) 
+        && isSameTenant(existing())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId) // Tenant immutability
+        // Terminal State & Data Locking:
+        // Once a sale is COMPLETADA, financial fields (total, items, payment method, etc.) are permanently immutable.
+        // Status can only transition to CANCELADA if performed by an administrator.
+        && (!('estado' in existing()) || existing().estado != 'COMPLETADA' || (
+          isCompletedVentaImmutable() && (
+            incoming().estado == 'COMPLETADA' || (incoming().estado == 'CANCELADA' && isTenantAdmin())
+          )
+        ))
+        // A CANCELADA sale is terminal and cannot be reopened
+        && (!('estado' in existing()) || existing().estado != 'CANCELADA' || (
+          incoming().estado == 'CANCELADA' && isCompletedVentaImmutable()
+        ));
+      // Delete operations are strictly restricted to Tenant Administrators
+      allow delete: if isSignedIn() 
+        && isValidId(ventaId) 
+        && isSameTenant(existing())
+        && isTenantAdmin();
+    }
+
+    // 5. Tenants Collection Rules (Owned by Creator / Admin)
     match /tenants/{tenantId} {
       allow get: if isSignedIn() 
         && isValidId(tenantId) 

@@ -32,11 +32,18 @@ import {
   ClipboardCheck,
   AlertTriangle,
   Flame,
-  ArrowRight
+  ArrowRight,
+  Store
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { RepartoDia, ConfigGeneral, UserAccount, FilaReparto } from '../types';
-import { calcularTotalesFila, calcularTotalesDia, getScopedKey } from '../utils/storage';
+import { 
+  calcularTotalesFila, 
+  calcularTotalesDia, 
+  getScopedKey, 
+  getCashTransactions, 
+  getLocalDateString 
+} from '../utils/storage';
 
 interface CierreViewProps {
   repartoActual: RepartoDia | null;
@@ -96,31 +103,110 @@ export default function CierreView({
   const [devueltoTotopos, setDevueltoTotopos] = useState<number>(0);
   const [devueltoSalsas, setDevueltoSalsas] = useState<number>(0);
 
+  const [cierreMostradorActive, setCierreMostradorActive] = useState<boolean>(false);
+  const [syncTick, setSyncTick] = useState<number>(0);
+
+  // Escuchar sincronizaciones remotas para refrescar movimientos de caja en tiempo real
+  useEffect(() => {
+    const handleRemoteSync = () => {
+      setSyncTick(t => t + 1);
+    };
+    window.addEventListener('t_control_pos_sync', handleRemoteSync);
+    return () => {
+      window.removeEventListener('t_control_pos_sync', handleRemoteSync);
+    };
+  }, []);
+
+  // 1. Fecha objetivo de la jornada
+  const targetDateStr = useMemo(() => {
+    if (repartoActual?.fecha) {
+      return repartoActual.fecha.split('T')[0];
+    }
+    return getLocalDateString();
+  }, [repartoActual?.fecha]);
+
+  // 2. Obtener movimientos de caja de mostrador (POS) de la jornada desde el ledger de MovimientoCaja
+  const posCashBreakdown = useMemo(() => {
+    const allTx = getCashTransactions(user?.tenantId);
+    let posEfectivo = 0;
+    let posTarjeta = 0;
+    let posTransferencia = 0;
+    let posTotal = 0;
+    let countPos = 0;
+
+    allTx.forEach(tx => {
+      if (tx.tipo === 'VENTA_POS') {
+        const txDate = tx.fecha ? tx.fecha.split('T')[0] : '';
+        if (txDate === targetDateStr || tx.fecha?.startsWith(targetDateStr)) {
+          const imp = Number(tx.importe) || 0;
+          posTotal += imp;
+          countPos++;
+          if (tx.metodoPago === 'TARJETA') {
+            posTarjeta += imp;
+          } else if (tx.metodoPago === 'TRANSFERENCIA') {
+            posTransferencia += imp;
+          } else {
+            posEfectivo += imp;
+          }
+        }
+      }
+    });
+
+    return {
+      posEfectivo: Math.round(posEfectivo * 100) / 100,
+      posTarjeta: Math.round(posTarjeta * 100) / 100,
+      posTransferencia: Math.round(posTransferencia * 100) / 100,
+      posElectronico: Math.round((posTarjeta + posTransferencia) * 100) / 100,
+      posTotal: Math.round(posTotal * 100) / 100,
+      countPos
+    };
+  }, [user?.tenantId, targetDateStr, syncTick]);
+
+  // Fallback virtual de sesión de mostrador cuando no existe ruta activa de reparto
+  const virtualMostradorReparto = useMemo<RepartoDia | null>(() => {
+    if (repartoActual) return null;
+    return {
+      id: `cierre_pos_${targetDateStr}_${user?.tenantId || 'general'}`,
+      tenantId: user?.tenantId || 'general',
+      ruta: 'Mostrador / Sucursal',
+      repartidor: user?.nombre || 'Cajero de Mostrador',
+      fecha: targetDateStr,
+      filas: [],
+      gastos: 0,
+      completado: false,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+  }, [repartoActual, targetDateStr, user?.tenantId, user?.nombre]);
+
+  // Si hay reparto actual se usa; si la sucursal opera sólo con POS o se solicita cierre de mostrador:
+  const activeReparto = repartoActual || ((posCashBreakdown.posTotal > 0 || cierreMostradorActive) ? virtualMostradorReparto : null);
+
   // Auto-fill devuelto with route changes and default cargo to match delivered + returned if initial is 0
   useEffect(() => {
-    if (repartoActual) {
-      const totalCambios = repartoActual.filas.reduce((acc, curr) => acc + (curr.cambios || 0), 0);
+    if (activeReparto) {
+      const totalCambios = activeReparto.filas.reduce((acc, curr) => acc + (curr.cambios || 0), 0);
       setDevueltoTortilla(totalCambios);
 
-      const totalMermaFrijol = repartoActual.filas.reduce((acc, curr) => acc + (curr.mermaFrijol || 0), 0);
+      const totalMermaFrijol = activeReparto.filas.reduce((acc, curr) => acc + (curr.mermaFrijol || 0), 0);
       setDevueltoFrijol(totalMermaFrijol);
 
       // Sum sold products in route
-      const totalKgTortilla = repartoActual.filas.reduce((acc, curr) => acc + (curr.kgManana || 0) + (curr.kgTarde || 0) + ((curr.mediosKilos || 0) * 0.5), 0);
-      const totalFrijol = repartoActual.filas.reduce((acc, curr) => acc + (curr.frijol || 0), 0);
-      const totalTotopos = repartoActual.filas.reduce((acc, curr) => acc + (curr.totopos || 0), 0);
-      const totalSalsas = repartoActual.filas.reduce((acc, curr) => acc + (curr.salsas || 0), 0);
+      const totalKgTortilla = activeReparto.filas.reduce((acc, curr) => acc + (curr.kgManana || 0) + (curr.kgTarde || 0) + ((curr.mediosKilos || 0) * 0.5), 0);
+      const totalFrijol = activeReparto.filas.reduce((acc, curr) => acc + (curr.frijol || 0), 0);
+      const totalTotopos = activeReparto.filas.reduce((acc, curr) => acc + (curr.totopos || 0), 0);
+      const totalSalsas = activeReparto.filas.reduce((acc, curr) => acc + (curr.salsas || 0), 0);
 
       setCargadoTortilla(prev => prev === 0 ? parseFloat((totalKgTortilla + totalCambios).toFixed(2)) : prev);
       setCargadoFrijol(prev => prev === 0 ? totalFrijol + totalMermaFrijol : prev);
       setCargadoTotopos(prev => prev === 0 ? totalTotopos : prev);
       setCargadoSalsas(prev => prev === 0 ? totalSalsas : prev);
     }
-  }, [repartoActual]);
+  }, [activeReparto]);
 
   // Calculations for route metrics
   const summaryMetrics = useMemo(() => {
-    if (!repartoActual) return null;
+    if (!activeReparto) return null;
 
     const tFrijol = config.precioFrijolDefault;
     const tTotopos = config.precioTotoposDefault ?? 30.00;
@@ -138,7 +224,7 @@ export default function CierreView({
     let pedidosEntregados = 0;
     let creditosContados = 0;
 
-    repartoActual.filas.forEach(f => {
+    activeReparto.filas.forEach(f => {
       const { totalVenta, deudor } = calcularTotalesFila(f, tFrijol, tTotopos, tSalsas);
       totalVentas += totalVenta;
       totalCobrado += f.pago;
@@ -168,7 +254,7 @@ export default function CierreView({
     const totalKgTortilla = totalKgNormal + (totalMedios * 0.5);
 
     // Initial time calculations
-    const startTime = new Date(repartoActual.createdAt);
+    const startTime = new Date(activeReparto.createdAt);
     const endTime = new Date();
     const diffMs = Math.max(0, endTime.getTime() - startTime.getTime());
     const diffMins = Math.floor(diffMs / 60000);
@@ -191,7 +277,7 @@ export default function CierreView({
       totalTotopos,
       totalSalsas,
     };
-  }, [repartoActual, config]);
+  }, [activeReparto, config]);
 
   // Product inventory details
   const productsInventory: ProductInventory[] = useMemo(() => {
@@ -263,15 +349,18 @@ export default function CierreView({
     cargadoSalsas, devueltoSalsas
   ]);
 
-  // Financial values
+  // Financial values: Reparto + POS (Consumo del libro de MovimientoCaja)
   const totalCobrado = summaryMetrics?.totalCobrado ?? 0;
-  const efectivoEsperado = Math.max(0, totalCobrado - gastos);
+  const totalCobradoRuta = totalCobrado;
+  // Efectivo esperado en caja física = Efectivo cobrado en ruta + Efectivo cobrado en POS - Gastos
+  // (Nota: Tarjeta y Transferencia son ingresos electrónicos, NO incrementan el efectivo físico esperado)
+  const efectivoEsperado = Math.max(0, Math.round((totalCobradoRuta + posCashBreakdown.posEfectivo - gastos) * 100) / 100);
   const actualCash = efectivoEntregado === '' ? efectivoEsperado : Number(efectivoEntregado);
   const diferenciaCaja = parseFloat((actualCash - efectivoEsperado).toFixed(2));
 
   // Auto-calculated Alerts Block
   const alerts = useMemo(() => {
-    if (!repartoActual || !summaryMetrics) return [];
+    if (!activeReparto || !summaryMetrics) return [];
 
     const list: { id: string; type: 'warning' | 'info' | 'success'; message: string; sub: string }[] = [];
 
@@ -298,7 +387,7 @@ export default function CierreView({
     }
 
     // 3. Pedidos sin entregar (tiendas en la ruta con entregas en cero)
-    const sinEntregar = repartoActual.filas.filter(f => {
+    const sinEntregar = activeReparto.filas.filter(f => {
       const delivered = (f.kgManana + f.kgTarde + f.frijol + (f.totopos || 0) + (f.salsas || 0)) === 0;
       return delivered;
     });
@@ -334,20 +423,27 @@ export default function CierreView({
     }
 
     return list;
-  }, [repartoActual, summaryMetrics, diferenciaCaja, productsInventory, isOnline]);
+  }, [activeReparto, summaryMetrics, diferenciaCaja, productsInventory, isOnline]);
 
   // Handle final save action
   const handleFinalizeRoute = () => {
-    if (!repartoActual || !summaryMetrics) return;
+    if (!activeReparto || !summaryMetrics) return;
 
     // Build the final close data structure
     const closureData = {
       horaCierre: new Date().toISOString(),
       gastosRuta: gastos,
+      cobradoRuta: totalCobradoRuta,
+      posEfectivo: posCashBreakdown.posEfectivo,
+      posTarjeta: posCashBreakdown.posTarjeta,
+      posTransferencia: posCashBreakdown.posTransferencia,
+      posElectronico: posCashBreakdown.posElectronico,
+      posTotal: posCashBreakdown.posTotal,
       efectivoCaja: actualCash,
+      efectivoEsperado,
       diferenciaCaja,
       inventarioCierre: productsInventory,
-      firmaDigital: firma || 'Firmado Digitalmente por ' + (user?.nombre || repartoActual.repartidor),
+      firmaDigital: firma || 'Firmado Digitalmente por ' + (user?.nombre || activeReparto.repartidor),
       alertasCierre: alerts,
       tiempoTotalRuta: summaryMetrics.timeFormatted,
       tiendasVisitadas: summaryMetrics.tiendasVisitadas,
@@ -366,10 +462,10 @@ export default function CierreView({
     const newAuditLog = {
       id: 'audit-' + Date.now(),
       fecha: new Date().toISOString(),
-      usuario: user?.nombre || repartoActual.repartidor,
+      usuario: user?.nombre || activeReparto.repartidor,
       rol: user?.role || 'repartidor',
       evento: 'CIERRE_JORNADA',
-      descripcion: `Cierre oficial de la jornada de reparto para la ruta '${repartoActual.ruta}' con un total vendido de $${summaryMetrics.totalVentas.toFixed(2)} y cobrado de $${summaryMetrics.totalCobrado.toFixed(2)}. Diferencia de caja: $${diferenciaCaja.toFixed(2)}.`,
+      descripcion: `Cierre oficial de la jornada de reparto para la ruta '${activeReparto.ruta}' con un total vendido de $${summaryMetrics.totalVentas.toFixed(2)} y cobrado de $${summaryMetrics.totalCobrado.toFixed(2)}. Diferencia de caja: $${diferenciaCaja.toFixed(2)}.`,
       metadata: closureData
     };
 
@@ -377,8 +473,8 @@ export default function CierreView({
       id: 'time-' + Date.now(),
       fecha: new Date().toISOString(),
       tipo: 'CIERRE',
-      titulo: `Jornada Finalizada: ${repartoActual.ruta}`,
-      subtitulo: `Repartidor: ${repartoActual.repartidor}`,
+      titulo: `Jornada Finalizada: ${activeReparto.ruta}`,
+      subtitulo: `Repartidor: ${activeReparto.repartidor}`,
       detalles: `Entregado $${actualCash.toFixed(2)} en efectivo. Ventas: $${summaryMetrics.totalVentas.toFixed(2)}. Kgs: ${summaryMetrics.totalKgTortilla} kg.`
     };
 
@@ -387,10 +483,10 @@ export default function CierreView({
 
     // Construct final updated object
     const finalUpdatedReparto: RepartoDia = {
-      ...repartoActual,
+      ...activeReparto,
       completado: true,
-      observaciones: repartoActual.observaciones 
-        ? `${repartoActual.observaciones}\n[Cierre: Gastos $${gastos}, Firma: ${closureData.firmaDigital}]`
+      observaciones: activeReparto.observaciones 
+        ? `${activeReparto.observaciones}\n[Cierre: Gastos $${gastos}, Firma: ${closureData.firmaDigital}]`
         : `[Cierre: Gastos $${gastos}, Firma: ${closureData.firmaDigital}]`,
       updatedAt: new Date().toISOString(),
       // Attach details dynamically for the closure reports
@@ -408,7 +504,9 @@ export default function CierreView({
     setShowConfirmModal(false);
 
     // Call core closure handler which sets active to null
-    onCerrarReparto();
+    if (repartoActual) {
+      onCerrarReparto();
+    }
   };
 
   // Printing Layout
@@ -418,7 +516,7 @@ export default function CierreView({
 
   // Native share or clipboard copy helper
   const handleShare = () => {
-    const rep = lastClosedReparto || repartoActual;
+    const rep = lastClosedReparto || activeReparto;
     if (!rep) return;
 
     const dataCierre = rep.cierreDetalle || {
@@ -626,6 +724,16 @@ Firma: ${dataCierre.firmaDigital || 'Sello digital de TControlPro'}`;
                 {details?.diferenciaCaja === 0 ? ' (Cuadrado)' : ' (Diferencia)'}
               </span>
             </div>
+
+            {/* POS Breakdown in Historical Closure Ticket */}
+            {details?.posTotal > 0 && (
+              <div className="bg-slate-50 dark:bg-slate-950/60 p-3 rounded-xl border border-gray-100 dark:border-slate-800/80 text-xs flex justify-between items-center">
+                <span className="font-bold text-slate-600 dark:text-slate-300 text-[11px]">Ventas Mostrador (POS) Integradas:</span>
+                <span className="font-mono font-bold text-slate-800 dark:text-slate-200 text-[11px]">
+                  Total: ${details.posTotal.toFixed(2)} (Efectivo: +${(details.posEfectivo || 0).toFixed(2)} | Electrónico: ${(details.posElectronico || 0).toFixed(2)})
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Product and merma inventory breakdown */}
@@ -707,7 +815,7 @@ Firma: ${dataCierre.firmaDigital || 'Sello digital de TControlPro'}`;
   }
 
   // EMPTY ACTIVE ROUTE WARNING STATE
-  if (!repartoActual) {
+  if (!activeReparto) {
     return (
       <div className="max-w-md mx-auto py-12 px-4 text-center space-y-5">
         <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-slate-900 flex items-center justify-center mx-auto border border-gray-100 dark:border-slate-850">
@@ -716,9 +824,17 @@ Firma: ${dataCierre.firmaDigital || 'Sello digital de TControlPro'}`;
         <div>
           <h2 className="text-lg font-black text-slate-900 dark:text-white tracking-tight">No hay ruta de reparto activa</h2>
           <p className="text-xs text-slate-400 mt-1.5 leading-relaxed max-w-xs mx-auto">
-            El módulo de Cierre de Día recopila datos financieros y de inventario en tiempo real de una ruta activa para poder archivar la jornada.
+            No se detectó una ruta de reparto en curso hoy. Si tu sucursal opera sólo mostrador, puedes iniciar el corte de caja POS directamente.
           </p>
         </div>
+
+        <button
+          onClick={() => setCierreMostradorActive(true)}
+          className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-98"
+        >
+          <Store className="w-4 h-4" />
+          <span>Iniciar Cierre de Caja Mostrador (POS)</span>
+        </button>
         
         {/* Render simple list of completed repartos with details so they can access their close summary */}
         {repartos.filter(r => r.completado).length > 0 && (
@@ -759,15 +875,19 @@ Firma: ${dataCierre.firmaDigital || 'Sello digital de TControlPro'}`;
             FIN DE JORNADA
           </span>
           <h2 className="text-xl font-black text-slate-950 dark:text-white uppercase tracking-tight mt-1.5">
-            Cierre de Jornada de Reparto
+            {activeReparto.ruta === 'Mostrador / Sucursal' ? 'Cierre de Caja Mostrador' : 'Cierre de Jornada de Reparto'}
           </h2>
           <p className="text-xs text-slate-500 font-semibold mt-0.5">
-            Ruta: <span className="text-slate-800 dark:text-slate-200">{repartoActual.ruta}</span> • Chofer: <span className="text-slate-800 dark:text-slate-200">{repartoActual.repartidor}</span>
+            {activeReparto.ruta === 'Mostrador / Sucursal' ? (
+              <span>Sucursal / Mostrador • Cajero: <span className="text-slate-800 dark:text-slate-200">{activeReparto.repartidor}</span></span>
+            ) : (
+              <span>Ruta: <span className="text-slate-800 dark:text-slate-200">{activeReparto.ruta}</span> • Chofer: <span className="text-slate-800 dark:text-slate-200">{activeReparto.repartidor}</span></span>
+            )}
           </p>
         </div>
         <div className="text-xs font-mono font-extrabold text-slate-400 flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-200/40 dark:border-slate-800">
           <Calendar className="w-4 h-4 text-emerald-500" />
-          <span>{repartoActual.fecha}</span>
+          <span>{activeReparto.fecha}</span>
         </div>
       </div>
 
@@ -801,10 +921,21 @@ Firma: ${dataCierre.firmaDigital || 'Sello digital de TControlPro'}`;
           </div>
 
           <div className="bg-slate-50 dark:bg-slate-950/40 p-3 rounded-2xl">
-            <span className="text-[10px] text-slate-400 font-bold block">VISITAS EFECTIVAS</span>
+            <span className="text-[10px] text-slate-400 font-bold block">
+              {activeReparto.ruta === 'Mostrador / Sucursal' ? 'VENTAS MOSTRADOR' : 'VISITAS EFECTIVAS'}
+            </span>
             <span className="font-mono text-xs font-black text-slate-800 dark:text-slate-100 flex items-center gap-1.5 mt-1">
-              <MapPin className="w-3.5 h-3.5 text-purple-500" />
-              {summaryMetrics?.tiendasVisitadas} / {repartoActual.filas.length} Clientes
+              {activeReparto.ruta === 'Mostrador / Sucursal' ? (
+                <>
+                  <Store className="w-3.5 h-3.5 text-purple-500" />
+                  {posCashBreakdown.countPos} Ventas
+                </>
+              ) : (
+                <>
+                  <MapPin className="w-3.5 h-3.5 text-purple-500" />
+                  {summaryMetrics?.tiendasVisitadas} / {activeReparto.filas.length} Clientes
+                </>
+              )}
             </span>
           </div>
 
@@ -822,7 +953,7 @@ Firma: ${dataCierre.firmaDigital || 'Sello digital de TControlPro'}`;
           <div className="bg-emerald-50/50 dark:bg-slate-950/30 p-4 border border-emerald-500/10 rounded-2xl">
             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-extrabold uppercase tracking-wider block">EFECTIVO COBRADO EN RUTA</span>
             <h4 className="font-mono text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
-              ${totalCobrado.toFixed(2)}
+              ${totalCobradoRuta.toFixed(2)}
             </h4>
             <span className="text-[9px] text-slate-400 font-medium block mt-1">Suma acumulada de pagos directos</span>
           </div>
@@ -836,13 +967,50 @@ Firma: ${dataCierre.firmaDigital || 'Sello digital de TControlPro'}`;
           </div>
 
           <div className="bg-blue-50/40 dark:bg-slate-950/30 p-4 border border-blue-500/10 rounded-2xl">
-            <span className="text-[10px] text-blue-600 dark:text-blue-400 font-extrabold uppercase tracking-wider block">VENTA BRUTA TOTAL</span>
+            <span className="text-[10px] text-blue-600 dark:text-blue-400 font-extrabold uppercase tracking-wider block">VENTA BRUTA RUTA</span>
             <h4 className="font-mono text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">
               ${summaryMetrics?.totalVentas.toFixed(2)}
             </h4>
             <span className="text-[9px] text-slate-400 font-medium block mt-1">Valor comercial facturado</span>
           </div>
         </div>
+
+        {/* Mostrador (POS) & Cash Ledger Integration */}
+        {posCashBreakdown.posTotal > 0 && (
+          <div className="bg-slate-50 dark:bg-slate-950/50 p-4 rounded-2xl border border-slate-200/60 dark:border-slate-800 space-y-2">
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-[10px] font-black uppercase text-slate-500 dark:text-slate-400 tracking-wider">
+                Ventas de Mostrador (POS) Integradas ({posCashBreakdown.countPos} ventas hoy)
+              </span>
+              <span className="font-mono font-black text-slate-800 dark:text-slate-200">
+                Total POS: ${posCashBreakdown.posTotal.toFixed(2)}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-xs">
+              <div className="bg-emerald-500/10 border border-emerald-500/20 p-2.5 rounded-xl">
+                <span className="text-[9px] text-emerald-700 dark:text-emerald-400 font-extrabold uppercase block">EFECTIVO FÍSICO</span>
+                <span className="font-mono font-black text-emerald-800 dark:text-emerald-300 text-sm">
+                  +${posCashBreakdown.posEfectivo.toFixed(2)}
+                </span>
+                <span className="text-[8px] text-emerald-600/70 block mt-0.5">Ingresa al arqueo de caja</span>
+              </div>
+              <div className="bg-blue-500/10 border border-blue-500/20 p-2.5 rounded-xl">
+                <span className="text-[9px] text-blue-700 dark:text-blue-400 font-extrabold uppercase block">TARJETA</span>
+                <span className="font-mono font-black text-blue-800 dark:text-blue-300 text-sm">
+                  ${posCashBreakdown.posTarjeta.toFixed(2)}
+                </span>
+                <span className="text-[8px] text-blue-600/70 block mt-0.5">Ingreso banco (no efectivo)</span>
+              </div>
+              <div className="bg-purple-500/10 border border-purple-500/20 p-2.5 rounded-xl">
+                <span className="text-[9px] text-purple-700 dark:text-purple-400 font-extrabold uppercase block">TRANSFERENCIA</span>
+                <span className="font-mono font-black text-purple-800 dark:text-purple-300 text-sm">
+                  ${posCashBreakdown.posTransferencia.toFixed(2)}
+                </span>
+                <span className="text-[8px] text-purple-600/70 block mt-0.5">Ingreso banco (no efectivo)</span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Cash out flow: Expenses & Actual Hand-in */}
         <div className="bg-slate-50 dark:bg-slate-950/60 p-4 rounded-2xl border border-gray-100 dark:border-slate-850/80 grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
@@ -880,8 +1048,24 @@ Firma: ${dataCierre.firmaDigital || 'Sello digital de TControlPro'}`;
           {/* Computed Expected & Difference */}
           <div className="space-y-1 bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-gray-200/50 dark:border-slate-800 text-xs">
             <div className="flex justify-between items-center text-slate-400 font-semibold text-[10px]">
-              <span>Efectivo Esperado:</span>
-              <span className="font-mono text-slate-700 dark:text-slate-300 font-bold">${efectivoEsperado.toFixed(2)}</span>
+              <span>Efectivo Ruta:</span>
+              <span className="font-mono text-slate-700 dark:text-slate-300 font-bold">${totalCobradoRuta.toFixed(2)}</span>
+            </div>
+            {posCashBreakdown.posEfectivo > 0 && (
+              <div className="flex justify-between items-center text-emerald-600 dark:text-emerald-400 font-semibold text-[10px]">
+                <span>+ Efectivo Mostrador POS:</span>
+                <span className="font-mono font-bold">+${posCashBreakdown.posEfectivo.toFixed(2)}</span>
+              </div>
+            )}
+            {gastos > 0 && (
+              <div className="flex justify-between items-center text-rose-500 font-semibold text-[10px]">
+                <span>- Gastos:</span>
+                <span className="font-mono font-bold">-${gastos.toFixed(2)}</span>
+              </div>
+            )}
+            <div className="flex justify-between items-center text-slate-600 dark:text-slate-300 font-bold text-[10px] pt-1 border-t border-dashed border-gray-200 dark:border-slate-800">
+              <span>Efectivo Esperado Total:</span>
+              <span className="font-mono font-bold text-slate-900 dark:text-white">${efectivoEsperado.toFixed(2)}</span>
             </div>
             
             <div className="flex justify-between items-center font-bold text-slate-800 dark:text-slate-200 pt-1 border-t border-dashed border-gray-100 dark:border-slate-800/80">

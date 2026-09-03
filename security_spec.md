@@ -25,3 +25,33 @@
 10. **Payload 10 (Non-Boolean Active Status)**: Writing string `"yes"` instead of boolean `true` for `tienda.activo`. *Expect: PERMISSION_DENIED*.
 11. **Payload 11 (Unauthorized Deletion of Config)**: User attempts `deleteDoc` on `/config/general`. *Expect: PERMISSION_DENIED*.
 12. **Payload 12 (Shadow Key / Malformed Schema Injection)**: Writing binary objects or unapproved nested maps into user profiles. *Expect: PERMISSION_DENIED*.
+
+---
+
+## 3. POS & Ventas Security Invariants & "Dirty Dozen" Audit
+
+### Core Invariants for `/ventas/{ventaId}`
+- **Tenant Isolation**: Sales can only be read, created, or modified by users belonging to the same tenant (`userTenantId() == data.tenantId`).
+- **Terminal State Immutability**: Once a sale has state `COMPLETADA`, its financial core (`total`, `subtotal`, `items`, `metodoPago`, `pagoCon`, `cambio`), cashier UID, and creation timestamp cannot be altered by any regular user or cashier.
+- **Admin-Only State Cancellation**: Only users holding an administrative role (`role in ['admin', 'administrador']`) can transition a completed sale to `CANCELADA`.
+- **Admin-Only Deletion**: Deletion of sales records is strictly forbidden for regular cashiers and drivers; only Tenant Administrators are authorized.
+- **Math & Payload Coherence**:
+  - `items` must be a non-empty list (`size() > 0 && size() <= 100`) containing valid `POSItem` maps with `precio >= 0`, `cantidad >= 0`, `subtotal >= 0`.
+  - `total >= 0`, `subtotal >= 0`.
+  - For `EFECTIVO`, `pagoCon >= total` and `cambio >= 0 && cambio <= pagoCon`.
+  - For `TARJETA` / `TRANSFERENCIA`, `cambio == 0`.
+
+### POS "Dirty Dozen" Hostile Attack Vectors:
+1. **Attack Vector 1 (Cross-Tenant Sale Injection)**: Authenticated user from Tenant A tries to insert a sale into Tenant B. *Result: PERMISSION_DENIED*.
+2. **Attack Vector 2 (Cross-Tenant Sale Sniffing)**: Authenticated user from Tenant A queries `/ventas/{ventaId}` belonging to Tenant B. *Result: PERMISSION_DENIED*.
+3. **Attack Vector 3 (Completed Sale Total Tampering)**: Cashier updates `total` from $500.00 to $50.00 after completion. *Result: PERMISSION_DENIED*.
+4. **Attack Vector 4 (Completed Sale Item Stripping)**: Cashier alters `items` array to steal goods after sale completion. *Result: PERMISSION_DENIED*.
+5. **Attack Vector 5 (Unauthorized Sale Cancellation)**: Non-admin cashier attempts to change `estado` from `COMPLETADA` to `CANCELADA`. *Result: PERMISSION_DENIED*.
+6. **Attack Vector 6 (Unauthorized Sale Deletion)**: Regular cashier calls `deleteDoc` on `/ventas/{ventaId}` to erase transaction evidence. *Result: PERMISSION_DENIED*.
+7. **Attack Vector 7 (Negative Total Injection)**: Malicious client attempts `setDoc` with `total: -250.00`. *Result: PERMISSION_DENIED*.
+8. **Attack Vector 8 (Empty Items Sale Injection)**: Sale payload sent with `items: []`. *Result: PERMISSION_DENIED*.
+9. **Attack Vector 9 (Malformed Item Structure)**: Items containing negative prices or missing required fields (`precio: -10`). *Result: PERMISSION_DENIED*.
+10. **Attack Vector 10 (Cash Math Incoherency)**: In cash payment of $200, `pagoCon: 100` (less than total) or negative change `cambio: -50`. *Result: PERMISSION_DENIED*.
+11. **Attack Vector 11 (Electronic Payment Change Fraud)**: In card payment, setting `cambio: 500` to illicitly drain cash register. *Result: PERMISSION_DENIED*.
+12. **Attack Vector 12 (Re-opening Cancelled Sale)**: Malicious client attempts to mutate an already `CANCELADA` sale back to `COMPLETADA`. *Result: PERMISSION_DENIED*.
+

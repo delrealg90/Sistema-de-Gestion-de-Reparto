@@ -170,4 +170,83 @@ export interface DeepIntegrityReport {
   message: string;
 }
 
+// ==========================================
+// Módulo POS, Caja, Inventario y Sincronización
+// ==========================================
+
+export interface POSItem {
+  id: string;
+  nombre: string;
+  precio: number;
+  cantidad: number;
+  esPorPeso: boolean;
+  subtotal: number;
+}
+
+export interface POSVentaDirecta {
+  id: string; // Identificador único de venta
+  fechaHora: string;
+  fechaCompleta: string; // ISO 8601
+  items: POSItem[];
+  subtotal: number;
+  total: number;
+  pagoCon: number;
+  cambio: number;
+  metodoPago: 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA';
+  cajero: string;
+  cajeroUid?: string;
+  tenantId: string;
+  totalKgTortilla: number;
+  totalKgMasa: number;
+  totalTotopos: number;
+  totalSalsas: number;
+  totalFrijol: number;
+  estado: 'COMPLETADA' | 'CANCELADA';
+  synced?: boolean;
+  syncStatus?: 'PENDIENTE' | 'SINCRONIZANDO' | 'SINCRONIZADA' | 'ERROR';
+  lastSyncedAt?: string;
+  syncAttempts?: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface MovimientoInventario {
+  id: string;
+  tenantId: string;
+  ventaId: string; // Referencia de idempotencia: ventaId -> movimiento
+  fecha: string;
+  productoId: string;
+  productoNombre: string;
+  cantidad: number;
+  unidad: 'kg' | 'paquetes' | 'piezas';
+  tipo: 'VENTA_POS' | 'PRODUCCION' | 'MERMA' | 'AJUSTE';
+  createdAt: string;
+}
+
+export interface MovimientoCaja {
+  id: string;
+  tenantId: string;
+  ventaId: string; // Referencia de idempotencia: ventaId -> movimiento
+  fecha: string;
+  tipo: 'VENTA_POS' | 'INGRESO_RUTA' | 'GASTO' | 'AJUSTE';
+  metodoPago: 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA';
+  importe: number;
+  usuario: string;
+  usuarioUid?: string;
+  createdAt: string;
+}
+
+export interface SyncOperation {
+  operationId: string;
+  tenantId: string;
+  entity: 'pos_venta' | 'movimiento_inventario' | 'movimiento_caja';
+  entityId: string;
+  operation: 'CREATE' | 'UPDATE' | 'DELETE';
+  payload: any;
+  createdAt: string;
+  status: 'PENDIENTE' | 'SINCRONIZANDO' | 'SINCRONIZADA' | 'ERROR';
+  attempts: number;
+  lastError?: string;
+}
+
 

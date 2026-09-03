@@ -23,40 +23,23 @@ import {
   X,
   Smartphone,
   Layers,
-  ArrowRight
+  ArrowRight,
+  Cloud,
+  CloudOff
 } from 'lucide-react';
-import { ConfigGeneral, UserAccount } from '../types';
-import { getScopedKey } from '../utils/storage';
-
-export interface POSItem {
-  id: string;
-  nombre: string;
-  precio: number;
-  cantidad: number;
-  esPorPeso: boolean;
-  subtotal: number;
-}
-
-export interface POSVentaDirecta {
-  id: string;
-  fechaHora: string;
-  fechaCompleta: string;
-  items: POSItem[];
-  subtotal: number;
-  total: number;
-  pagoCon: number;
-  cambio: number;
-  metodoPago: 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA';
-  cajero: string;
-  cajeroUid?: string;
-  tenantId?: string;
-  totalKgTortilla: number;
-  totalKgMasa: number;
-  totalTotopos: number;
-  totalSalsas: number;
-  totalFrijol: number;
-  synced?: boolean;
-}
+import { ConfigGeneral, UserAccount, POSItem, POSVentaDirecta } from '../types';
+import { 
+  getPOSSales, 
+  savePOSSales, 
+  getSyncQueue, 
+  enqueueSyncOperation, 
+  recordInventoryMovementsForSale, 
+  recordCashTransactionForSale 
+} from '../utils/storage';
+import { 
+  setFirebasePOSVenta, 
+  processPOSSyncQueue 
+} from '../lib/firebase';
 
 interface POSViewProps {
   config: ConfigGeneral;
@@ -72,6 +55,8 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successNotif, setSuccessNotif] = useState<string | null>(null);
+  const [syncingQueue, setSyncingQueue] = useState(false);
+  const [pendingOpsCount, setPendingOpsCount] = useState(0);
 
   // Modal / Quick Entry State for Weighted Products (Decimal kg & Direct $ Amount)
   const [activeWeightedProduct, setActiveWeightedProduct] = useState<{
@@ -95,21 +80,41 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
     { id: 'otros', nombre: 'Otros Productos ($)', precio: 1, esPorPeso: true, color: 'border-slate-500/40 bg-slate-50/50 dark:bg-slate-950/20' },
   ], [config]);
 
-  // Load Sales History (Scoped by Tenant)
+  const refreshPendingCount = () => {
+    const queue = getSyncQueue(user?.tenantId);
+    const pending = queue.filter(op => op.status === 'PENDIENTE' || op.status === 'ERROR');
+    setPendingOpsCount(pending.length);
+  };
+
+  // Load Sales History (Scoped by Tenant) & Flush Sync Queue
   useEffect(() => {
-    const key = getScopedKey('t_control_pos_sales', user?.tenantId);
-    try {
-      const saved = localStorage.getItem(key);
-      if (saved) {
-        setVentasHoy(JSON.parse(saved));
-      } else {
-        setVentasHoy([]);
-      }
-    } catch (e) {
-      console.warn('Error reading POS sales from storage:', e);
-      setVentasHoy([]);
+    const sales = getPOSSales(user?.tenantId);
+    setVentasHoy(sales);
+    refreshPendingCount();
+
+    if (isOnline && user?.tenantId) {
+      processPOSSyncQueue(user.tenantId, user.uid || user.userId).then((res) => {
+        refreshPendingCount();
+        if (res.processed > 0) {
+          setVentasHoy(getPOSSales(user.tenantId));
+        }
+      }).catch(err => {
+        console.warn('Sync queue background run deferred:', err);
+      });
     }
-  }, [config, user]);
+  }, [config, user, isOnline]);
+
+  // Listen for real-time downward sync from Firestore across devices
+  useEffect(() => {
+    const handleRemoteSync = () => {
+      setVentasHoy(getPOSSales(user?.tenantId));
+      refreshPendingCount();
+    };
+    window.addEventListener('t_control_pos_sync', handleRemoteSync);
+    return () => {
+      window.removeEventListener('t_control_pos_sync', handleRemoteSync);
+    };
+  }, [user?.tenantId]);
 
   // Handle Quick Modal Input focus
   useEffect(() => {
@@ -276,8 +281,11 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
         else if (item.id === 'frijol') pzFrijol += item.cantidad;
       });
 
-      // 1. Generate Idempotent Unique Sale Record
-      const uniqueId = `pos_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      // 1. Generate Idempotent Unique Sale Record using crypto.randomUUID when available
+      const uniqueSuffix = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').substring(0, 10)
+        : Math.random().toString(36).substring(2, 10);
+      const uniqueId = `pos_${Date.now()}_${uniqueSuffix}`;
       const now = new Date();
       const nuevaVenta: POSVentaDirecta = {
         id: uniqueId,
@@ -297,16 +305,51 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
         totalTotopos: Math.round(pzTotopos),
         totalSalsas: Math.round(pzSalsas),
         totalFrijol: Math.round(pzFrijol),
-        synced: false
+        estado: 'COMPLETADA',
+        synced: false,
+        syncStatus: 'PENDIENTE',
+        createdAt: now.toISOString()
       };
 
-      // 2. Persist in Scoped Local Storage
-      const key = getScopedKey('t_control_pos_sales', user?.tenantId);
+      // 2. Persistencia Local Scoped (Offline-First Inmediata)
       const nuevasVentas = [nuevaVenta, ...ventasHoy];
       setVentasHoy(nuevasVentas);
-      localStorage.setItem(key, JSON.stringify(nuevasVentas));
+      savePOSSales(nuevasVentas, user?.tenantId);
 
-      // 3. Clear Cart & Reset Form
+      // 3. Registrar Movimientos de Inventario (IDEMPOTENTE por ventaId)
+      recordInventoryMovementsForSale(nuevaVenta, user?.tenantId);
+
+      // 4. Registrar Movimiento en Caja / Ledger (IDEMPOTENTE por ventaId)
+      recordCashTransactionForSale(nuevaVenta, user?.tenantId);
+
+      // 5. Encolar en Sync Queue (IDEMPOTENTE por entityId)
+      enqueueSyncOperation({
+        tenantId: nuevaVenta.tenantId,
+        entity: 'pos_venta',
+        entityId: nuevaVenta.id,
+        operation: 'CREATE',
+        payload: nuevaVenta
+      }, user?.tenantId);
+
+      refreshPendingCount();
+
+      // 6. Si hay conexión a internet, sincronizar con Firestore en segundo plano
+      if (isOnline) {
+        setFirebasePOSVenta(nuevaVenta, nuevaVenta.tenantId, user?.uid || user?.userId).then(res => {
+          if (res.success) {
+            const currentSales = getPOSSales(user?.tenantId);
+            const updated = currentSales.map(v => v.id === nuevaVenta.id ? { ...v, synced: true, syncStatus: 'SINCRONIZADA' as const } : v);
+            savePOSSales(updated, user?.tenantId);
+            setVentasHoy(updated);
+          }
+          refreshPendingCount();
+        }).catch(err => {
+          console.warn('Sync en segundo plano diferido:', err);
+          refreshPendingCount();
+        });
+      }
+
+      // 7. Clear Cart & Reset Form
       setCart([]);
       setPagoCon('');
       setMetodoPago('EFECTIVO');
@@ -320,9 +363,43 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
     }
   };
 
+  const handleManualSync = async () => {
+    if (syncingQueue || !user?.tenantId) return;
+    setSyncingQueue(true);
+    try {
+      const res = await processPOSSyncQueue(user.tenantId, user.uid || user.userId);
+      refreshPendingCount();
+      setVentasHoy(getPOSSales(user.tenantId));
+      if (res.processed > 0) {
+        setSuccessNotif(`Sincronización completada: ${res.processed} operaciones sincronizadas con éxito.`);
+        setTimeout(() => setSuccessNotif(null), 3500);
+      }
+    } catch (e) {
+      setErrorMessage('Error al sincronizar operaciones pendientes.');
+    } finally {
+      setSyncingQueue(false);
+    }
+  };
+
   const totalCajaHoy = useMemo(() => {
     const totalCents = ventasHoy.reduce((acc, curr) => acc + Math.round(curr.total * 100), 0);
     return totalCents / 100;
+  }, [ventasHoy]);
+
+  const cajaDesglose = useMemo(() => {
+    let efectivo = 0;
+    let tarjeta = 0;
+    let transferencia = 0;
+    ventasHoy.forEach(v => {
+      if (v.metodoPago === 'TARJETA') tarjeta += v.total;
+      else if (v.metodoPago === 'TRANSFERENCIA') transferencia += v.total;
+      else efectivo += v.total;
+    });
+    return {
+      efectivo: Math.round(efectivo * 100) / 100,
+      tarjeta: Math.round(tarjeta * 100) / 100,
+      transferencia: Math.round(transferencia * 100) / 100
+    };
   }, [ventasHoy]);
 
   const totalKgTortillaHoy = useMemo(() => {
@@ -343,10 +420,33 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Pending Queue Sync Status & Button */}
+          {pendingOpsCount > 0 ? (
+            <button
+              onClick={handleManualSync}
+              disabled={syncingQueue || !isOnline}
+              className="bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 px-3 py-2 rounded-2xl flex items-center gap-1.5 text-xs font-bold font-mono transition-colors cursor-pointer shadow-xs disabled:opacity-60"
+              title={isOnline ? "Clic para sincronizar ventas pendientes con la nube" : "Sin conexión a internet: ventas guardadas en dispositivo local"}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncingQueue ? 'animate-spin' : ''}`} />
+              <span>{pendingOpsCount} en cola {isOnline ? '(Sincronizar)' : '(Offline)'}</span>
+            </button>
+          ) : (
+            <div className="hidden sm:flex bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1.5 rounded-2xl items-center gap-1.5 text-[10px] text-slate-500 font-mono font-bold">
+              <Cloud className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Sincronizado</span>
+            </div>
+          )}
+
           <div className="bg-emerald-600/10 border border-emerald-500/25 px-3.5 py-2 rounded-2xl flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-xs uppercase tracking-wider shadow-sm">
             <Coins className="w-4 h-4 shrink-0" />
-            <span>Caja Mostrador: <strong className="font-black text-slate-900 dark:text-white">${totalCajaHoy.toFixed(2)}</strong></span>
+            <span>Caja: <strong className="font-black text-slate-900 dark:text-white">${totalCajaHoy.toFixed(2)}</strong></span>
+            {cajaDesglose.tarjeta > 0 || cajaDesglose.transferencia > 0 ? (
+              <span className="text-[10px] text-slate-400 font-mono font-normal">
+                (Efec: ${cajaDesglose.efectivo.toFixed(0)})
+              </span>
+            ) : null}
           </div>
 
           <div className="hidden sm:flex bg-blue-600/10 border border-blue-500/25 px-3 py-2 rounded-2xl items-center gap-1.5 text-blue-600 dark:text-blue-400 font-bold text-xs uppercase tracking-wider shadow-sm font-mono">
@@ -436,6 +536,15 @@ export default function POSView({ config, user, isOnline }: POSViewProps) {
                         <span className="text-[9px] bg-slate-200/60 dark:bg-slate-800 px-1.5 py-0.2 rounded font-mono text-slate-600 dark:text-slate-300">
                           {v.metodoPago || 'EFECTIVO'}
                         </span>
+                        {v.synced || v.syncStatus === 'SINCRONIZADA' ? (
+                          <span className="flex items-center gap-0.5 text-[9px] font-mono font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 px-1 py-0.2 rounded" title="Sincronizada con nube">
+                            <Cloud className="w-2.5 h-2.5" /> Nube
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-0.5 text-[9px] font-mono font-bold bg-amber-500/10 text-amber-700 dark:text-amber-400 px-1 py-0.2 rounded" title="Guardada en dispositivo local, en cola de sincronización">
+                            <CloudOff className="w-2.5 h-2.5" /> Local
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
                         {v.items.map(i => `${i.cantidad}${i.esPorPeso ? 'kg' : 'pz'} ${i.nombre.split(' ')[0]}`).join(', ')}

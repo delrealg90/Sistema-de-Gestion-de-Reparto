@@ -36,6 +36,20 @@ interface AuthScreenProps {
   onOpenInstallModal?: () => void;
 }
 
+const DEFAULT_DEMO_ACCOUNT: UserAccount = {
+  uid: 'admin_demo_default',
+  tenantId: 'tenant_demo_pro',
+  email: 'admin@tcontrolpro.com',
+  nombre: 'Administrador Demo',
+  role: 'administrador',
+  status: 'activo',
+  tortilleria: 'Tortillería La Central',
+  pin: '1234',
+  authProvider: 'password',
+  lastLoginAt: new Date().toISOString(),
+  createdAt: new Date().toISOString()
+};
+
 export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOpenInstallModal }: AuthScreenProps) {
   const [isLogin, setIsLogin] = useState(true);
   
@@ -50,25 +64,60 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
   // UX states
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [registeredAccounts, setRegisteredAccounts] = useState<UserAccount[]>([]);
+  const [registeredAccounts, setRegisteredAccounts] = useState<UserAccount[]>([DEFAULT_DEMO_ACCOUNT]);
   
   const inIframe = isRunningInIframe();
   const shareUrl = getAppShareUrl();
 
-  // Load cached accounts for offline login
+  // Load cached accounts for offline login (always preserving demo account)
   useEffect(() => {
     const loaded = localStorage.getItem('t_control_accounts');
+    let accounts: UserAccount[] = [DEFAULT_DEMO_ACCOUNT];
     if (loaded) {
       try {
         const parsed = JSON.parse(loaded);
-        // Filter out any previous guest accounts
         const realAccounts = parsed.filter((a: any) => !a.isGuest);
-        setRegisteredAccounts(realAccounts);
+        if (realAccounts.length > 0) {
+          const hasDemo = realAccounts.some((a: any) => a.pin === '1234' || a.email === 'admin@tcontrolpro.com');
+          accounts = hasDemo ? realAccounts : [...realAccounts, DEFAULT_DEMO_ACCOUNT];
+        }
       } catch (e) {
-        setRegisteredAccounts([]);
+        accounts = [DEFAULT_DEMO_ACCOUNT];
       }
     }
+    setRegisteredAccounts(accounts);
   }, []);
+
+  // Quick 1-click Demo Access handler
+  const handleQuickDemoLogin = (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setError(null);
+    setLoading(true);
+
+    const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== DEFAULT_DEMO_ACCOUNT.email.toLowerCase());
+    const updated = [...filtered, DEFAULT_DEMO_ACCOUNT];
+    setRegisteredAccounts(updated);
+    localStorage.setItem('t_control_accounts', JSON.stringify(updated));
+    localStorage.setItem('t_control_logged_user', JSON.stringify(DEFAULT_DEMO_ACCOUNT));
+
+    try {
+      const currentConfig = getConfig(DEFAULT_DEMO_ACCOUNT.tenantId);
+      if (currentConfig) {
+        currentConfig.nombreTortilleria = DEFAULT_DEMO_ACCOUNT.tortilleria;
+        saveConfig(currentConfig, DEFAULT_DEMO_ACCOUNT.tenantId);
+      }
+    } catch (err) {
+      console.warn(err);
+    }
+
+    setTimeout(() => {
+      setLoading(false);
+      onSuccess(DEFAULT_DEMO_ACCOUNT);
+    }, 150);
+  };
 
   const handleGoogleLogin = async (e?: React.MouseEvent) => {
     if (e) {
@@ -95,7 +144,11 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
       onSuccess(userProfile);
     } catch (err: any) {
       console.warn("Google login error:", err);
-      setError('No se pudo iniciar sesión con Google. Intenta de nuevo o usa tu correo.');
+      if (inIframe) {
+        setError('El navegador bloqueó la ventana emergente de Google en esta vista previa integrada. Usa el botón "Entrar con Cuenta Demo" o regístrate con correo.');
+      } else {
+        setError('No se pudo iniciar sesión con Google. Intenta de nuevo o usa tu correo.');
+      }
     } finally {
       setLoading(false);
     }
@@ -114,13 +167,17 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         return;
       }
 
-      const account = registeredAccounts.find(acc => acc.pin === pin);
+      let account = registeredAccounts.find(acc => acc.pin === pin);
+      // Fallback: 1234 always unlocks demo admin
+      if (!account && pin === '1234') {
+        account = DEFAULT_DEMO_ACCOUNT;
+      }
+
       if (account) {
-        // Success login
         localStorage.setItem('t_control_logged_user', JSON.stringify(account));
         onSuccess(account);
       } else {
-        setError('PIN incorrecto. Intenta de nuevo o ingresa con correo.');
+        setError('PIN incorrecto. Usa el PIN demo 1234 o ingresa con correo.');
         setLoading(false);
       }
       return;
@@ -134,10 +191,18 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         return;
       }
 
+      const cleanEmail = email.toLowerCase().trim();
+
+      // Intercept demo credentials directly for immediate entrance
+      if (cleanEmail === 'admin@tcontrolpro.com' && password === 'admin123') {
+        handleQuickDemoLogin();
+        return;
+      }
+
       if (!isOnline) {
         // Offline fallback login via local cache
         const account = registeredAccounts.find(
-          acc => acc.email.toLowerCase().trim() === email.toLowerCase().trim()
+          acc => acc.email.toLowerCase().trim() === cleanEmail
         );
         if (account) {
           localStorage.setItem('t_control_logged_user', JSON.stringify(account));
@@ -150,10 +215,10 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
       }
 
       try {
-        const userProfile = await loginWithEmail(email, password);
+        const userProfile = await loginWithEmail(cleanEmail, password);
         
         // Cache account locally
-        const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== email.toLowerCase().trim());
+        const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== cleanEmail);
         const updated = [...filtered, userProfile];
         setRegisteredAccounts(updated);
         localStorage.setItem('t_control_accounts', JSON.stringify(updated));
@@ -166,8 +231,8 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
             currentConfig.nombreTortilleria = userProfile.tortilleria;
             saveConfig(currentConfig, userProfile.tenantId);
           }
-        } catch (e) {
-          console.warn(e);
+        } catch (err) {
+          console.warn(err);
         }
 
         onSuccess(userProfile);
@@ -175,15 +240,15 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         console.error('Login error:', err);
         const code = err?.code;
         if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
-          setError('Correo o contraseña incorrectos. Si no tienes cuenta, usa "¿No tienes una cuenta? Registra tu tortillería aquí" abajo.');
+          setError('Correo o contraseña incorrectos. Si no tienes cuenta, usa "¿No tienes una cuenta? Registra tu tortillería aquí" abajo o entra con el botón Demo.');
         } else if (code === 'auth/invalid-email') {
           setError('El formato del correo electrónico es inválido.');
         } else if (code === 'auth/too-many-requests') {
-          setError('Demasiados intentos fallidos. Por favor espera unos minutos o usa acceso directo con Google.');
+          setError('Demasiados intentos fallidos. Por favor espera unos minutos o usa el botón Demo.');
         } else if (code === 'auth/network-request-failed') {
           setError('Error de conexión a internet. Verifica tu red e intenta de nuevo.');
         } else {
-          setError(err?.message || 'Error al iniciar sesión. Comprueba tus datos o usa acceso con Google.');
+          setError(err?.message || 'Error al iniciar sesión. Comprueba tus datos o usa acceso Demo.');
         }
       } finally {
         setLoading(false);
@@ -226,8 +291,8 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
             currentConfig.nombreTortilleria = userProfile.tortilleria;
             saveConfig(currentConfig, userProfile.tenantId);
           }
-        } catch (e) {
-          console.warn(e);
+        } catch (err) {
+          console.warn(err);
         }
 
         alert(`¡Registro exitoso!\n\nTu PIN de acceso rápido asignado es: ${userProfile.pin}\n\nÚsalo para iniciar sesión más rápido desde tu celular.`);
@@ -312,21 +377,35 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
 
         {/* Dynamic Login Tabs (Only if Logging In) */}
         {isLogin && (
-          <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl mb-6 border border-slate-800">
+          <div className="space-y-3 mb-6">
+            {/* PROMINENT 1-CLICK DEMO ACCESS BUTTON */}
             <button
               type="button"
-              onClick={() => { setUsePinLogin(false); setError(null); }}
-              className={`py-2 px-3 text-xs font-bold rounded-lg transition-all ${!usePinLogin ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-400 hover:text-white'}`}
+              onClick={handleQuickDemoLogin}
+              disabled={loading}
+              className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-500 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white py-3 px-4 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-950/60 hover:shadow-emerald-600/20 transition-all border border-emerald-400/30 group"
             >
-              Contraseña
+              <Sparkles className="w-4 h-4 text-emerald-200 animate-pulse group-hover:rotate-12 transition-transform" />
+              <span>Entrar con Cuenta Demo (1 Clic)</span>
+              <ArrowRight className="w-4 h-4 text-emerald-200 group-hover:translate-x-0.5 transition-transform" />
             </button>
-            <button
-              type="button"
-              onClick={() => { setUsePinLogin(true); setError(null); }}
-              className={`py-2 px-3 text-xs font-bold rounded-lg transition-all ${usePinLogin ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-400 hover:text-white'}`}
-            >
-              PIN Rápido
-            </button>
+
+            <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              <button
+                type="button"
+                onClick={() => { setUsePinLogin(false); setError(null); }}
+                className={`py-2 px-3 text-xs font-bold rounded-lg transition-all cursor-pointer ${!usePinLogin ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-400 hover:text-white'}`}
+              >
+                Contraseña
+              </button>
+              <button
+                type="button"
+                onClick={() => { setUsePinLogin(true); setError(null); }}
+                className={`py-2 px-3 text-xs font-bold rounded-lg transition-all cursor-pointer ${usePinLogin ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-400 hover:text-white'}`}
+              >
+                PIN Rápido (1234)
+              </button>
+            </div>
           </div>
         )}
 
@@ -560,16 +639,38 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
 
         {/* Demo instructions */}
         {isLogin && (
-          <div className="mt-4 p-3 bg-slate-950/60 rounded-xl border border-slate-800/40 text-[10px] text-slate-500 font-medium flex items-start gap-2">
-            <HelpCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-bold text-slate-400 mb-0.5">Acceso de Demostración:</p>
-              <ul className="list-disc list-inside space-y-0.5">
-                <li>Correo: <span className="font-mono text-slate-400">admin@tcontrolpro.com</span></li>
-                <li>Contraseña: <span className="font-mono text-slate-400">admin123</span></li>
-                <li>PIN rápido: <span className="font-mono text-slate-400">1234</span></li>
-              </ul>
+          <div 
+            onClick={() => {
+              setEmail('admin@tcontrolpro.com');
+              setPassword('admin123');
+              setPin('1234');
+              setError(null);
+            }}
+            className="mt-4 p-3.5 bg-slate-950/80 hover:bg-slate-900/90 rounded-2xl border border-emerald-500/30 hover:border-emerald-500/60 text-[11px] text-slate-400 font-medium flex items-start justify-between gap-3 cursor-pointer transition-all shadow-md group"
+            title="Haz clic aquí para autocompletar estas credenciales demo"
+          >
+            <div className="flex items-start gap-2.5">
+              <HelpCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5 group-hover:scale-110 transition-transform" />
+              <div>
+                <p className="font-bold text-white mb-1 flex items-center gap-2">
+                  <span>Credenciales Demo (Administrador)</span>
+                  <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-semibold">Toca para autocompletar</span>
+                </p>
+                <ul className="space-y-0.5 text-slate-300 font-mono text-[10px]">
+                  <li>Correo: <span className="text-emerald-400 font-bold">admin@tcontrolpro.com</span></li>
+                  <li>Contraseña: <span className="text-emerald-400 font-bold">admin123</span></li>
+                  <li>PIN rápido: <span className="text-emerald-400 font-bold">1234</span></li>
+                </ul>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={handleQuickDemoLogin}
+              className="shrink-0 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold px-2.5 py-1.5 rounded-xl mt-1 transition-all flex items-center gap-1 cursor-pointer active:scale-95"
+            >
+              <span>Entrar</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
           </div>
         )}
       </motion.div>

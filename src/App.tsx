@@ -17,7 +17,8 @@ import {
   iniciarNuevoReparto,
   getLocalDateString,
   limpiarHistorialOperativo,
-  limpiarTodoDeFabrica
+  limpiarTodoDeFabrica,
+  syncRemotePOSVentasLocally
 } from './utils/storage';
 import { Tienda, RepartoDia, ConfigGeneral, UserAccount } from './types';
 import RepartoSheet from './components/RepartoSheet';
@@ -75,7 +76,8 @@ import {
   onAuthUserChanged,
   checkAuthRedirectResult,
   getUserProfile,
-  forceSyncDatabase
+  forceSyncDatabase,
+  listenPOSVentas
 } from './lib/firebase';
 
 export default function App() {
@@ -479,10 +481,18 @@ export default function App() {
       }
     });
 
+    const unsubVentas = listenPOSVentas(user.tenantId, (firebaseVentas) => {
+      if (firebaseVentas && firebaseVentas.length > 0) {
+        syncRemotePOSVentasLocally(firebaseVentas, user.tenantId);
+        window.dispatchEvent(new CustomEvent('t_control_pos_sync', { detail: { count: firebaseVentas.length } }));
+      }
+    });
+
     return () => {
       unsubConfig();
       unsubTiendas();
       unsubRepartos();
+      unsubVentas();
     };
   }, [userSyncKey]);
 
@@ -575,9 +585,15 @@ export default function App() {
 
   // Action: Update daily sheet on editing values
   const handleActualizarReparto = (updatedReparto: RepartoDia) => {
-    setRepartoActual(updatedReparto);
+    if (repartoActual && repartoActual.id === updatedReparto.id) {
+      setRepartoActual(updatedReparto);
+    }
     
-    const nuevosRepartos = repartos.map(r => r.id === updatedReparto.id ? updatedReparto : r);
+    const exists = repartos.some(r => r.id === updatedReparto.id);
+    const nuevosRepartos = exists
+      ? repartos.map(r => r.id === updatedReparto.id ? updatedReparto : r)
+      : [updatedReparto, ...repartos];
+
     setRepartos(nuevosRepartos);
     saveRepartos(nuevosRepartos, user?.tenantId);
 

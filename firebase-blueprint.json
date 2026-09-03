@@ -179,6 +179,72 @@
         }
       },
       "required": ["email", "nombre", "role", "tortilleria", "pin"]
+    },
+    "POSVenta": {
+      "title": "POSVenta",
+      "description": "Point of sale direct sales document",
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "description": "Tenant organization identifier"
+        },
+        "total": {
+          "type": "number",
+          "description": "Total amount in MXN"
+        },
+        "subtotal": {
+          "type": "number",
+          "description": "Subtotal amount in MXN"
+        },
+        "metodoPago": {
+          "type": "string",
+          "description": "Payment method EFECTIVO, TARJETA, TRANSFERENCIA",
+          "enum": ["EFECTIVO", "TARJETA", "TRANSFERENCIA"]
+        },
+        "estado": {
+          "type": "string",
+          "description": "Sale status COMPLETADA, CANCELADA",
+          "enum": ["COMPLETADA", "CANCELADA"]
+        },
+        "items": {
+          "type": "array",
+          "description": "Array of sold items"
+        },
+        "cajero": {
+          "type": "string",
+          "description": "Cashier display name"
+        },
+        "cajeroUid": {
+          "type": "string",
+          "description": "Cashier UID"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "Creation timestamp"
+        }
+      },
+      "required": ["tenantId", "total", "metodoPago", "items", "estado"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Multi-tenant business organization",
+      "type": "object",
+      "properties": {
+        "nombre": {
+          "type": "string",
+          "description": "Business or organization name"
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of business owner"
+        },
+        "status": {
+          "type": "string",
+          "description": "Tenant status active or suspended"
+        }
+      },
+      "required": ["nombre", "ownerUid"]
     }
   },
   "firestore": {
@@ -197,6 +263,14 @@
     "usuarios/{usuarioId}": {
       "schema": "Usuario",
       "description": "Collection of user profiles"
+    },
+    "ventas/{ventaId}": {
+      "schema": "POSVenta",
+      "description": "Collection of counter POS sales"
+    },
+    "tenants/{tenantId}": {
+      "schema": "Tenant",
+      "description": "Collection of tenant businesses"
     }
   }
 }
