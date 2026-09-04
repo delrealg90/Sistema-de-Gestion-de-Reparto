@@ -542,19 +542,24 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
           </button>
         </form>
 
-        <div className="flex items-center justify-center my-4 text-[10px] font-bold text-slate-600 uppercase tracking-widest">
-          <span>— o también —</span>
+        {/* Subtle Divider */}
+        <div className="relative flex py-4 items-center">
+          <div className="grow border-t border-slate-800"></div>
+          <span className="shrink mx-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">o</span>
+          <div className="grow border-t border-slate-800"></div>
         </div>
 
-        <div className="space-y-3">
+        {/* Google Authentication Container */}
+        <div className="w-full flex flex-col items-center justify-center gap-2 mb-2">
           {/* Google Sign-In / Register Button */}
           <button
+            id="google-login-button"
             type="button"
             onClick={handleGoogleLogin}
             disabled={loading}
-            className="w-full bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 border border-slate-300 py-3 sm:py-3.5 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-all shadow-md disabled:opacity-50 min-h-[44px]"
+            className="inline-flex items-center justify-center gap-2.5 bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-700 hover:text-slate-900 border border-slate-300/90 px-4 py-2 rounded-xl text-sm font-medium cursor-pointer transition-all shadow-xs hover:shadow-sm disabled:opacity-50 select-none"
           >
-            <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
               <path
                 fill="#4285F4"
                 d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v3.92h6.61c-.29 1.5-1.14 2.78-2.4 3.63v3.01h3.87c2.26-2.08 3.66-5.14 3.66-8.79z"
@@ -572,22 +577,20 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
                 d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.96 1.19 15.24 0 12 0 7.31 0 3.32 2.69 1.31 6.59l3.93 3.18c.95-2.88 3.61-5.02 6.76-5.02z"
               />
             </svg>
-            <span>{isLogin ? 'Iniciar Sesión con Google' : 'Registrar mi Tortillería con Google'}</span>
+            <span>Continuar con Google</span>
           </button>
 
           {/* Informative helper text for Google Sign-in */}
-          <div className="flex items-center justify-center gap-1.5 px-2 text-center">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <p className="text-[11px] text-slate-400 leading-tight">
-              {isLogin 
-                ? 'Acceso directo seguro: No requiere registro previo manual. Tus datos y clientes se sincronizan automáticamente.' 
-                : 'Crea tu cuenta de forma instantánea vinculando tu correo de Google.'}
+          <div className="flex items-center justify-center gap-1.5 px-2 text-center mt-0.5">
+            <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+            <p className="text-[10px] text-slate-500 leading-tight">
+              Acceso rápido con sincronización automática
             </p>
           </div>
         </div>
 
         {/* Auth Toggle footer */}
-        <div className="mt-6 pt-5 border-t border-slate-800 text-center">
+        <div className="mt-5 pt-4 border-t border-slate-800/80 text-center">
           <button
             type="button"
             onClick={() => {
