@@ -165,11 +165,11 @@ export default function ComprasView({
       </AnimatePresence>
 
       {/* CORE ENTRY FORM CARD */}
-      <div className="bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-5">
+      <div className="bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-xs space-y-5 transition-colors">
         
         {/* Supplier Selector */}
         <div className="space-y-2">
-          <label className="text-[11px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+          <label className="text-[10px] sm:text-[11px] font-extrabold text-slate-400 dark:text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
             <User className="w-3.5 h-3.5 text-emerald-600" />
             Proveedor
           </label>
@@ -178,7 +178,7 @@ export default function ComprasView({
             placeholder="Escribe el nombre del proveedor..."
             value={proveedor}
             onChange={e => setProveedor(e.target.value)}
-            className="w-full bg-slate-50/50 dark:bg-slate-950 border border-gray-200/80 dark:border-slate-800 rounded-2xl px-4 py-3 text-xs font-extrabold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            className="w-full bg-slate-50/50 dark:bg-slate-950 border border-gray-200/80 dark:border-slate-800 rounded-xl sm:rounded-2xl px-4 py-3 text-xs font-extrabold focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
           />
           {/* Quick-select chips */}
           <div className="flex flex-wrap gap-1.5 pt-1">
@@ -186,7 +186,7 @@ export default function ComprasView({
               <button
                 key={p}
                 onClick={() => setProveedor(p)}
-                className={`text-[9px] font-extrabold px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${proveedor === p ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-850 text-slate-500 border-gray-100 dark:border-slate-800'}`}
+                className={`text-[8px] sm:text-[9px] font-extrabold px-2 sm:px-2.5 py-1 rounded-lg border transition-all cursor-pointer ${proveedor === p ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-950 dark:hover:bg-slate-850 text-slate-500 border-gray-100 dark:border-slate-800'}`}
               >
                 {p}
               </button>

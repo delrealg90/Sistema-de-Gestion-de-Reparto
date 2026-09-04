@@ -911,17 +911,17 @@ export default function DashboardView({
       {/* REGISTRO DE PERSONAL Y CHOFERES */}
       <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-xs space-y-5 transition-colors">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-3 border-b border-gray-100 dark:border-slate-800">
-          <div>
-            <h4 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
-              <UserPlus className="w-4 h-4 text-emerald-600" />
-              <span>Personal y Choferes de la Tortillería</span>
+          <div className="min-w-0">
+            <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+              <UserPlus className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="truncate">Personal y Choferes de la Tortillería</span>
             </h4>
-            <p className="text-[11px] text-slate-400 font-medium">
+            <p className="text-[10px] sm:text-[11px] text-slate-400 font-medium">
               Cuentas, roles y códigos PIN de acceso rápido
             </p>
           </div>
           
-          <div className="flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-300 px-3 py-1 rounded-xl text-xs font-bold">
+          <div className="flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-300 px-3 py-1 rounded-xl text-[10px] sm:text-xs font-bold shrink-0">
             <Shield className="w-3.5 h-3.5 shrink-0" />
             <span>Módulo de Personal</span>
           </div>
@@ -1001,9 +1001,9 @@ export default function DashboardView({
         </div>
 
         {/* REGISTRATION FORM & EMPLOYEE LIST GRID */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-1">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 pt-1">
           {/* USER FORM */}
-          <form onSubmit={handleCreateUser} className="lg:col-span-5 space-y-3.5 bg-slate-50 dark:bg-slate-950/60 p-4.5 rounded-2xl border border-slate-200/70 dark:border-slate-800">
+          <form onSubmit={handleCreateUser} className="xl:col-span-5 space-y-3.5 bg-slate-50 dark:bg-slate-950/60 p-4.5 rounded-2xl border border-slate-200/70 dark:border-slate-800">
             <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block">
               Registrar Nuevo Chofer o Empleado
             </span>
@@ -1087,7 +1087,7 @@ export default function DashboardView({
           </form>
 
           {/* ACTIVE STAFF LIST */}
-          <div className="lg:col-span-7 flex flex-col justify-between">
+          <div className="xl:col-span-7 flex flex-col justify-between">
             <div className="space-y-2 flex-1">
               <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider block">
                 Personal Registrado

@@ -103,6 +103,17 @@ export default function SettingsPanel({
 }: SettingsPanelProps) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('general');
 
+  // Haptic feedback helper
+  const triggerHaptic = (ms: number = 15) => {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // Ignored
+      }
+    }
+  };
+
   // Default initial sub-sections state
   const DEFAULT_SUBSECTIONS: Record<string, boolean> = {
     'empresa_precios': true,
@@ -997,7 +1008,7 @@ export default function SettingsPanel({
         </div>
 
         {/* TACTILE SEGMENTED TABS (Minimum 44px touch target) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-gray-100 dark:border-slate-800">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-2 border-t border-gray-100 dark:border-slate-800 transition-colors">
           {sectionsList.map((sec) => {
             const Icon = sec.icon;
             const isCurrent = activeSection === sec.id;
@@ -1005,15 +1016,15 @@ export default function SettingsPanel({
               <button
                 key={sec.id}
                 type="button"
-                onClick={() => setActiveSection(sec.id)}
-                className={`min-h-[48px] px-3 py-2.5 rounded-xl font-bold text-xs flex flex-col items-center justify-center gap-1 cursor-pointer transition-all active:scale-[0.98] select-none ${
+                onClick={() => { triggerHaptic(10); setActiveSection(sec.id); }}
+                className={`min-h-[48px] px-3 py-2.5 rounded-xl font-bold text-[10px] sm:text-xs flex flex-col items-center justify-center gap-1 cursor-pointer transition-all active:scale-[0.98] select-none ${
                   isCurrent
                     ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-500/30'
                     : 'bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/50'
                 }`}
               >
-                <div className="flex items-center gap-1.5">
-                  <Icon className={`w-4 h-4 ${isCurrent ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`} />
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Icon className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${isCurrent ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`} />
                   <span className="truncate">{sec.label}</span>
                 </div>
               </button>

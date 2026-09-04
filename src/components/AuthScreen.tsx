@@ -328,19 +328,19 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         className="w-full max-w-md bg-slate-900/60 border border-slate-800 backdrop-blur-xl rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10"
       >
         {/* Brand logo header */}
-        <div className="flex flex-col items-center text-center mb-8">
-          <div className="w-16 h-16 bg-gradient-to-tr from-emerald-600 to-emerald-400 p-3 rounded-2xl shadow-lg shadow-emerald-900/20 flex items-center justify-center mb-3">
-            <ShieldCheck className="w-9 h-9 text-white" />
+        <div className="flex flex-col items-center text-center mb-6 sm:mb-8">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-tr from-emerald-600 to-emerald-400 p-2.5 sm:p-3 rounded-2xl shadow-lg shadow-emerald-900/20 flex items-center justify-center mb-3">
+            <ShieldCheck className="w-8 h-8 sm:w-9 sm:h-9 text-white" />
           </div>
           <div className="flex flex-col items-center">
-            <h2 className="text-xl font-black tracking-tight text-white uppercase text-center leading-tight">
+            <h2 className="text-lg sm:text-xl font-black tracking-tight text-white uppercase text-center leading-tight">
               Sistema de Gestión
             </h2>
-            <h3 className="text-emerald-500 font-extrabold text-xs uppercase tracking-widest mt-1">
+            <h3 className="text-emerald-500 font-extrabold text-[10px] sm:text-xs uppercase tracking-widest mt-1">
               de Reparto
             </h3>
           </div>
-          <p className="text-xs text-slate-400 mt-2">
+          <p className="text-[10px] sm:text-xs text-slate-400 mt-2">
             {isLogin ? 'Acceso Seguro Corporativo' : 'Crea tu Cuenta Empresarial'}
           </p>
         </div>
@@ -552,9 +552,9 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
             type="button"
             onClick={handleGoogleLogin}
             disabled={loading}
-            className="w-full bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 border border-slate-300 py-3.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-all shadow-md disabled:opacity-50"
+            className="w-full bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 border border-slate-300 py-3 sm:py-3.5 px-4 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-all shadow-md disabled:opacity-50 min-h-[44px]"
           >
-            <svg className="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24">
+            <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
               <path
                 fill="#4285F4"
                 d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v3.92h6.61c-.29 1.5-1.14 2.78-2.4 3.63v3.01h3.87c2.26-2.08 3.66-5.14 3.66-8.79z"

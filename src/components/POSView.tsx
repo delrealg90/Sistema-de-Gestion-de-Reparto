@@ -305,19 +305,19 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
 
   // MAIN RENDER (CATALOG + CART)
   return (
-    <div className="flex flex-col lg:flex-row gap-6 min-h-[calc(100vh-10rem)]">
+    <div className="flex flex-col md:flex-row gap-6 min-h-[calc(100vh-10rem)]">
 
       {/* LEFT: CATALOG & ACTIONS */}
-      <div className="flex-1 space-y-6">
+      <div className="flex-1 space-y-4 sm:space-y-6">
         {/* HEADER */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-4 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-xs">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-xs transition-colors">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-emerald-600 text-white rounded-xl flex items-center justify-center shadow-md">
-              <ShoppingBag className="w-5 h-5" />
+            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-emerald-600 text-white rounded-xl sm:rounded-2xl flex items-center justify-center shadow-md">
+              <ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
             <div>
-              <h2 className="text-lg font-black text-slate-950 dark:text-white uppercase tracking-tight leading-none">Punto de Venta</h2>
-              <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">Caja Mostrador</p>
+              <h2 className="text-base sm:text-lg md:text-xl font-black text-slate-950 dark:text-white uppercase tracking-tight leading-none">Punto de Venta</h2>
+              <p className="text-[9px] sm:text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">Caja Mostrador</p>
             </div>
           </div>
 
@@ -336,24 +336,24 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
         </div>
 
         {/* PRODUCTS GRID */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {catalog.map((prod) => (
             <button
               key={prod.id}
               onClick={() => addToCart(prod)}
-              className="bg-white dark:bg-slate-900 border-2 border-transparent hover:border-emerald-500/50 p-5 rounded-3xl shadow-sm text-left flex flex-col justify-between aspect-video transition-all hover:scale-[1.02] active:scale-95 cursor-pointer group"
+              className="bg-white dark:bg-slate-900 border-2 border-transparent hover:border-emerald-500/50 p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm text-left flex flex-col justify-between aspect-video transition-all hover:scale-[1.02] active:scale-95 cursor-pointer group"
             >
               <div className="flex justify-between items-start">
-                <div className={`p-2 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:text-white transition-colors`}>
-                  <Tag className="w-5 h-5" />
+                <div className={`p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:text-white transition-colors`}>
+                  <Tag className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
-                {prod.esPorPeso && <span className="text-[9px] font-black bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full uppercase text-slate-500">Peso</span>}
+                {prod.esPorPeso && <span className="text-[8px] sm:text-[9px] font-black bg-slate-100 dark:bg-slate-800 px-1.5 sm:px-2 py-0.5 rounded-full uppercase text-slate-500">Peso</span>}
               </div>
               <div>
-                <h4 className="text-xs font-black text-slate-800 dark:text-slate-200 uppercase leading-tight line-clamp-2">{prod.nombre}</h4>
+                <h4 className="text-[10px] sm:text-xs font-black text-slate-800 dark:text-slate-200 uppercase leading-tight line-clamp-2">{prod.nombre}</h4>
                 <div className="mt-1 flex items-baseline gap-1">
-                  <span className="text-lg font-black text-slate-950 dark:text-white font-mono">${prod.precio.toFixed(2)}</span>
-                  {prod.esPorPeso && <span className="text-[10px] text-slate-400 font-bold">/Kg</span>}
+                  <span className="text-base sm:text-lg font-black text-slate-950 dark:text-white font-mono">${prod.precio.toFixed(2)}</span>
+                  {prod.esPorPeso && <span className="text-[9px] sm:text-[10px] text-slate-400 font-bold">/Kg</span>}
                 </div>
               </div>
             </button>
@@ -402,10 +402,10 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       </div>
 
       {/* RIGHT: CART & TOTALS */}
-      <div className="w-full lg:w-96 flex flex-col gap-4">
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-lg flex flex-col h-full overflow-hidden">
-          <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/50 dark:bg-slate-950/50">
-            <h3 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-tighter flex items-center gap-2">
+      <div className="w-full md:w-80 lg:w-96 flex flex-col gap-4">
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-lg flex flex-col md:h-full overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/50 dark:bg-slate-950/50">
+            <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white uppercase tracking-tighter flex items-center gap-2">
               <ShoppingBag className="w-4 h-4 text-emerald-600" />
               <span>Ticket de Venta</span>
             </h3>
@@ -417,7 +417,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
           </div>
 
           {/* CART ITEMS LIST */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-[300px] custom-scrollbar">
+          <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-[250px] md:min-h-[300px] custom-scrollbar">
             <AnimatePresence mode="popLayout">
               {cart.length > 0 ? (
                 cart.map((item) => (
@@ -473,22 +473,22 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
           </div>
 
           {/* TOTALS & COBRAR */}
-          <div className="p-5 bg-slate-950 dark:bg-black space-y-4">
+          <div className="p-4 sm:p-5 bg-slate-950 dark:bg-black space-y-4">
             <div className="flex justify-between items-baseline">
-              <span className="text-xs font-black text-slate-500 uppercase tracking-widest">Monto Total</span>
+              <span className="text-[10px] sm:text-xs font-black text-slate-500 uppercase tracking-widest">Monto Total</span>
               <div className="flex flex-col items-end">
-                <span className="text-3xl font-mono font-black text-white">${total.toFixed(2)}</span>
-                <span className="text-[10px] text-emerald-500 font-bold uppercase tracking-tight">Incluye impuestos</span>
+                <span className="text-2xl sm:text-3xl font-mono font-black text-white">${total.toFixed(2)}</span>
+                <span className="text-[9px] sm:text-[10px] text-emerald-500 font-bold uppercase tracking-tight">Incluye impuestos</span>
               </div>
             </div>
 
             <button
               disabled={cart.length === 0}
               onClick={() => setStep('CHECKOUT')}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 disabled:opacity-50 disabled:grayscale disabled:scale-100 text-white py-4 px-6 rounded-2xl text-base font-black transition-all flex items-center justify-center gap-3 shadow-lg shadow-emerald-950/40 cursor-pointer uppercase tracking-wider group"
+              className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 disabled:opacity-50 disabled:grayscale disabled:scale-100 text-white py-3.5 sm:py-4 px-6 rounded-2xl text-sm sm:text-base font-black transition-all flex items-center justify-center gap-3 shadow-lg shadow-emerald-950/40 cursor-pointer uppercase tracking-wider group"
             >
               <span>Cobrar Venta</span>
-              <ChevronRight className="w-6 h-6 group-hover:translate-x-1 transition-transform" />
+              <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 group-hover:translate-x-1 transition-transform" />
             </button>
           </div>
         </div>
@@ -497,21 +497,21 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       {/* MODAL: CHECKOUT & PAYMENT */}
       <AnimatePresence>
         {step === 'CHECKOUT' && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-sm">
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white dark:bg-slate-900 rounded-[2.5rem] w-full max-w-lg overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800"
+              initial={{ y: "100%", opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: "100%", opacity: 0 }}
+              className="bg-white dark:bg-slate-900 rounded-t-[2.5rem] sm:rounded-[2.5rem] w-full max-w-lg overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800"
             >
-              <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
-                <h3 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tighter">Finalizar Cobro</h3>
+              <div className="p-5 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/50 dark:bg-slate-900/50">
+                <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white uppercase tracking-tighter">Finalizar Cobro</h3>
                 <button onClick={() => setStep('CATALOG')} className="p-2 text-slate-400 hover:text-slate-600 cursor-pointer">
-                  <X className="w-6 h-6" />
+                  <X className="w-5 h-5 sm:w-6 sm:h-6" />
                 </button>
               </div>
 
-              <div className="p-6 space-y-6 max-h-[80vh] overflow-y-auto custom-scrollbar">
+              <div className="p-5 sm:p-6 space-y-5 sm:space-y-6 max-h-[75vh] sm:max-h-[80vh] overflow-y-auto custom-scrollbar no-scrollbar">
                 {/* PAYMENT METHOD SELECTOR */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
@@ -631,14 +631,14 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       {/* MODAL: WEIGHT INPUT */}
       <AnimatePresence>
         {showWeightModal && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-sm">
             <motion.div
-              initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-8 w-full max-w-sm shadow-2xl border border-slate-100 dark:border-slate-800 text-center space-y-6"
+              initial={{ y: "100%", opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: "100%", opacity: 0 }}
+              className="bg-white dark:bg-slate-900 rounded-t-[2.5rem] sm:rounded-[2.5rem] p-6 sm:p-8 w-full max-w-sm shadow-2xl border border-slate-100 dark:border-slate-800 text-center space-y-5 sm:space-y-6"
             >
               <div className="space-y-1">
-                <h4 className="text-xs font-black text-emerald-600 uppercase tracking-widest">Ingresar Cantidad</h4>
-                <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">{showWeightModal.nombre}</h3>
+                <h4 className="text-[10px] sm:text-xs font-black text-emerald-600 uppercase tracking-widest">Ingresar Cantidad</h4>
+                <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">{showWeightModal.nombre}</h3>
               </div>
 
               <div className="relative">
@@ -649,9 +649,9 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                   value={tempWeight}
                   onChange={e => setTempWeight(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && confirmWeight()}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-emerald-500/30 rounded-3xl py-6 text-5xl font-black font-mono text-center focus:border-emerald-500 focus:outline-none transition-all text-slate-950 dark:text-white"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-emerald-500/30 rounded-2xl sm:rounded-3xl py-4 sm:py-6 text-4xl sm:text-5xl font-black font-mono text-center focus:border-emerald-500 focus:outline-none transition-all text-slate-950 dark:text-white"
                 />
-                <span className="absolute right-6 top-1/2 -translate-y-1/2 text-2xl font-black text-slate-300">kg</span>
+                <span className="absolute right-4 sm:right-6 top-1/2 -translate-y-1/2 text-xl sm:text-2xl font-black text-slate-300">kg</span>
               </div>
 
               {/* QUICK WEIGHT BUTTONS */}

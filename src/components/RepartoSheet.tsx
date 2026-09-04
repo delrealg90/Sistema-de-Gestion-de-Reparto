@@ -727,59 +727,60 @@ export default function RepartoSheet({
         <div className="space-y-4">
           
           {/* HEADER DEL REPARTO */}
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5" id="encabezado-reparto">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 sm:p-5" id="encabezado-reparto">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="space-y-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className={`inline-block w-2.5 h-2.5 rounded-full ${repartoActual.completado ? 'bg-gray-400 animate-pulse' : 'bg-emerald-500 animate-pulse'}`}></span>
-                  <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">REPARTO EN CURSO</span>
+                  <span className={`inline-block w-2.5 h-2.5 rounded-full shrink-0 ${repartoActual.completado ? 'bg-gray-400 animate-pulse' : 'bg-emerald-500 animate-pulse'}`}></span>
+                  <span className="text-[10px] sm:text-xs font-semibold text-gray-500 uppercase tracking-wider truncate">REPARTO EN CURSO</span>
                 </div>
-                <div className="flex flex-wrap items-baseline gap-2.5">
-                  <h2 className="text-2xl font-bold text-gray-900 tracking-tight">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                  <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight truncate">
                     {repartoActual.ruta}
                   </h2>
-                  <span className="text-sm font-medium text-gray-400">|</span>
-                  <span className="text-sm text-gray-600 font-medium">{repartoActual.fecha}</span>
+                  <span className="hidden sm:inline text-sm font-medium text-gray-300">|</span>
+                  <span className="text-xs sm:text-sm text-gray-500 font-bold">{repartoActual.fecha}</span>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                  <User className="w-3.5 h-3.5 text-gray-400" />
-                  <span>Repartidor: <strong className="text-gray-700 font-semibold">{repartoActual.repartidor}</strong></span>
+                <div className="flex items-center gap-1.5 text-[10px] sm:text-xs text-gray-500 font-medium">
+                  <User className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-gray-400" />
+                  <span className="truncate">Repartidor: <strong className="text-gray-700 font-bold">{repartoActual.repartidor}</strong></span>
                 </div>
               </div>
 
               {/* DÍA TOTALS QUICK BADGE & SWITCH TO EXPRESS */}
-              <div className="flex flex-wrap items-center gap-3">
-                {onCancelarReparto && (
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirmCancel(true)}
-                    className="flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200/60 dark:border-rose-900/50 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors cursor-pointer"
-                    title="Cancelar o descartar el reparto actual en curso"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Descartar Reparto</span>
-                  </button>
-                )}
-                {onSwitchToExpress && (
-                  <button
-                    type="button"
-                    onClick={onSwitchToExpress}
-                    className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2.5 rounded-xl text-xs font-black shadow-md shadow-emerald-950/20 active:scale-95 transition-transform cursor-pointer"
-                    title="Cambiar al Modo Repartidor Express con botones gigantes"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>⚡ Modo Express</span>
-                  </button>
-                )}
-                <div className="flex gap-3">
-                  <div className="bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border border-emerald-100/50 dark:border-emerald-900/30 rounded-xl px-3.5 py-2 text-right">
-                    <div className="text-xl sm:text-2xl font-black">${repartoActual.totalVentaPesos.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                    <div className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Total Venta Día</div>
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                <div className="flex gap-2 sm:gap-3 w-full sm:w-auto">
+                  <div className="flex-1 sm:flex-initial bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border border-emerald-100/50 dark:border-emerald-900/30 rounded-xl px-3 py-2 text-right">
+                    <div className="text-lg sm:text-xl md:text-2xl font-black leading-none">${repartoActual.totalVentaPesos.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                    <div className="text-[8px] sm:text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider mt-1">Venta Día</div>
                   </div>
-                  <div className="bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-300 border border-blue-100/50 dark:border-blue-900/30 rounded-xl px-3.5 py-2 text-right">
-                    <div className="text-xl sm:text-2xl font-black">{repartoActual.totalGeneralKg} <span className="text-xs font-medium">kg</span></div>
-                    <div className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Total Kg Entregados</div>
+                  <div className="flex-1 sm:flex-initial bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-300 border border-blue-100/50 dark:border-blue-900/30 rounded-xl px-3 py-2 text-right">
+                    <div className="text-lg sm:text-xl md:text-2xl font-black leading-none">{repartoActual.totalGeneralKg} <span className="text-xs font-medium">kg</span></div>
+                    <div className="text-[8px] sm:text-[9px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider mt-1">Kg Total</div>
                   </div>
+                </div>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  {onCancelarReparto && (
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmCancel(true)}
+                      className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200/60 dark:border-rose-900/50 px-3 py-2.5 rounded-xl text-[10px] sm:text-xs font-bold transition-colors cursor-pointer min-h-[42px]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Descartar</span>
+                    </button>
+                  )}
+                  {onSwitchToExpress && (
+                    <button
+                      type="button"
+                      onClick={onSwitchToExpress}
+                      className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-2.5 rounded-xl text-[10px] sm:text-xs font-black shadow-md shadow-emerald-950/20 active:scale-95 transition-transform cursor-pointer min-h-[42px]"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>⚡ Express</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1165,11 +1166,11 @@ export default function RepartoSheet({
             <div className="absolute inset-0" onClick={() => setTiendaSeleccionada(null)}></div>
             
             <motion.div 
-              initial={{ opacity: 0, scale: 0.97, y: 14 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 10 }}
-              transition={{ duration: 0.12, ease: "easeOut" }}
-              className={`bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl w-full max-h-[92vh] sm:max-h-auto overflow-y-auto shadow-2xl z-10 relative flex flex-col will-change-transform ${modoLectura ? 'sm:max-w-xl md:max-w-2xl' : 'sm:max-w-lg'}`}
+              initial={{ y: "100%", opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: "100%", opacity: 0 }}
+              transition={{ type: "spring", damping: 25, stiffness: 300, duration: 0.15 }}
+              className={`bg-white dark:bg-slate-900 rounded-t-[2.5rem] sm:rounded-2xl w-full max-h-[92vh] sm:max-h-auto overflow-y-auto shadow-2xl z-10 relative flex flex-col will-change-transform ${modoLectura ? 'sm:max-w-xl md:max-w-2xl' : 'sm:max-w-lg'}`}
               id="modal-ajuste-tienda"
             >
               {/* Drawer Top Handle (Mobile) */}

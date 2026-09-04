@@ -505,36 +505,36 @@ export default function ModoRepartidorExpress({
     : (currentTiendaMaster?.precioMasa || config.precioMasaDefault || 18.00);
 
   return (
-    <div className="max-w-xl mx-auto space-y-4 pb-32">
+    <div className="max-w-xl mx-auto space-y-4 pb-32 px-1 sm:px-0">
       
       {/* 1. TOP ROUTE STATUS & PROGRESS HEADER */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-sm p-4 space-y-3">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-sm p-4 space-y-3 transition-colors">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h2 className="text-sm font-black text-slate-900 dark:text-white uppercase tracking-wide">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white uppercase tracking-wide truncate">
                   {repartoActual.ruta}
                 </h2>
-                <span className="text-[10px] text-slate-400 font-mono">| {repartoActual.fecha}</span>
+                <span className="hidden xs:inline text-[9px] sm:text-[10px] text-slate-400 font-mono shrink-0">| {repartoActual.fecha}</span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                Repartidor: <strong className="text-slate-800 dark:text-slate-200">{repartoActual.repartidor}</strong>
+              <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
+                {repartoActual.repartidor}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isOnline ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800 text-[10px] font-black">
-                <Cloud className="w-3 h-3" />
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800 text-[8px] sm:text-[10px] font-black">
+                <Cloud className="w-2.5 h-2.5 sm:w-3 h-3" />
                 <span className="hidden sm:inline">ONLINE</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800 text-[10px] font-black">
-                <CloudOff className="w-3 h-3" />
-                <span>LOCAL</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 sm:py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200/60 dark:border-amber-800 text-[8px] sm:text-[10px] font-black">
+                <CloudOff className="w-2.5 h-2.5 sm:w-3 h-3" />
+                <span className="hidden sm:inline">LOCAL</span>
               </span>
             )}
 

@@ -464,36 +464,36 @@ export default function HistoryViewer({ repartos, config, onEliminarReparto }: H
           </div>
 
           {/* THE DELICATE WORK SHEET LEDGER (PRINT OPTIMIZED) */}
-          <div className="bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xs space-y-6 print:shadow-none print:border-none print:p-0" id="hoja-reparto-impresion">
+          <div className="bg-white dark:bg-slate-900 border border-gray-100 dark:border-slate-800 rounded-3xl p-5 sm:p-8 shadow-xs space-y-6 print:shadow-none print:border-none print:p-0 transition-colors" id="hoja-reparto-impresion">
             
             {/* Header of print */}
             <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pb-6 border-b border-gray-100 dark:border-slate-800">
               <div>
-                <span className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400 uppercase tracking-widest">{config.nombreTortilleria}</span>
-                <h1 className="text-2xl font-black text-gray-900 dark:text-white tracking-tight mt-0.5">Hoja de Reparto Cerrada</h1>
+                <span className="text-[10px] sm:text-xs font-extrabold text-emerald-600 dark:text-emerald-400 uppercase tracking-widest leading-none">{config.nombreTortilleria}</span>
+                <h1 className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white tracking-tight mt-1">Hoja de Reparto Cerrada</h1>
                 
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-slate-400 font-medium mt-1">
-                  <span className="flex items-center gap-1">
+                <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] sm:text-xs text-gray-500 dark:text-slate-400 font-medium mt-2">
+                  <span className="flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5 text-gray-400 dark:text-slate-500" /> {repartoSeleccionado.fecha}
                   </span>
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1.5">
                     <Map className="w-3.5 h-3.5 text-gray-400 dark:text-slate-500" /> {repartoSeleccionado.ruta}
                   </span>
-                  <span className="flex items-center gap-1">
-                    <User className="w-3.5 h-3.5 text-gray-400 dark:text-slate-500" /> Repartidor: {repartoSeleccionado.repartidor}
+                  <span className="flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-gray-400 dark:text-slate-500" /> {repartoSeleccionado.repartidor}
                   </span>
                 </div>
               </div>
 
               {/* Day total overview right */}
-              <div className="bg-slate-50 dark:bg-slate-800/80 rounded-2xl p-4 grid grid-cols-2 gap-4 divide-x divide-gray-200 dark:divide-slate-700 min-w-[240px] print:bg-white print:border print:border-gray-200">
+              <div className="bg-slate-50 dark:bg-slate-800/80 rounded-2xl p-4 grid grid-cols-2 gap-4 divide-x divide-gray-200 dark:divide-slate-700 w-full sm:w-auto min-w-[240px] print:bg-white print:border print:border-gray-200">
                 <div className="text-right pr-4">
-                  <div className="text-xl font-black text-slate-900 dark:text-white font-mono">${repartoSeleccionado.totalVentaPesos.toFixed(2)}</div>
-                  <div className="text-[9px] font-extrabold text-gray-400 dark:text-slate-400 uppercase tracking-wider">Total Venta</div>
+                  <div className="text-lg sm:text-xl font-black text-slate-900 dark:text-white font-mono leading-none">${repartoSeleccionado.totalVentaPesos.toFixed(2)}</div>
+                  <div className="text-[9px] font-extrabold text-gray-400 dark:text-slate-400 uppercase tracking-wider mt-1.5">Venta Total</div>
                 </div>
                 <div className="text-right pl-4">
-                  <div className="text-xl font-black text-emerald-700 dark:text-emerald-400 font-mono">${repartoSeleccionado.totalCobradoPesos.toFixed(2)}</div>
-                  <div className="text-[9px] font-extrabold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Monto Cobrado</div>
+                  <div className="text-lg sm:text-xl font-black text-emerald-700 dark:text-emerald-400 font-mono leading-none">${repartoSeleccionado.totalCobradoPesos.toFixed(2)}</div>
+                  <div className="text-[9px] font-extrabold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider mt-1.5">Monto Cobrado</div>
                 </div>
               </div>
             </div>

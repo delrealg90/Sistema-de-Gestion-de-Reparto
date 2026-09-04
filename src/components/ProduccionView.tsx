@@ -318,7 +318,7 @@ export default function ProduccionView({
       )}
 
       {/* Stats & Projected Inventory Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         
         {/* INVENTARIO HARINA CARD */}
         <div className={`p-4 rounded-2xl border transition-all shadow-sm ${alertaHarinaBaja ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-300 dark:border-rose-800' : 'bg-white dark:bg-slate-900 border-gray-100 dark:border-slate-800'}`}>
@@ -402,12 +402,12 @@ export default function ProduccionView({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         {/* Form Column */}
-        <form onSubmit={handleAgregarRegistro} className="lg:col-span-5 bg-white dark:bg-slate-900 p-5 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-xs space-y-4">
+        <form onSubmit={handleAgregarRegistro} className="xl:col-span-5 bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-xs space-y-4 transition-colors">
           <div className="flex items-center gap-2 mb-1">
             <Flame className="w-5 h-5 text-orange-500 animate-pulse" />
-            <h4 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">Reportar Producción Diaria</h4>
+            <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider">Reportar Producción Diaria</h4>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -506,9 +506,9 @@ export default function ProduccionView({
         </form>
 
         {/* History Logs Column */}
-        <div className="lg:col-span-7 bg-white dark:bg-slate-900 p-5 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+        <div className="xl:col-span-7 bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-3xl border border-gray-100 dark:border-slate-800 shadow-xs flex flex-col justify-between transition-colors">
           <div>
-            <h4 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wider mb-3">Historial de Turnos de Producción</h4>
+            <h4 className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider mb-3">Historial de Turnos de Producción</h4>
             
             <div className="space-y-3 max-h-[350px] overflow-y-auto pr-1">
               {registros.length > 0 ? (
