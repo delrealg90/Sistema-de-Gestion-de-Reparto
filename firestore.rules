@@ -203,7 +203,7 @@ service cloud.firestore {
         && data.total >= 0
         && (!('subtotal' in data) || (data.subtotal is number && data.subtotal >= 0))
         && data.metodoPago is string 
-        && (data.metodoPago in ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA'])
+        && (data.metodoPago in ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA', 'CREDITO'])
         && data.items is list 
         && data.items.size() > 0
         && data.items.size() <= 100
@@ -215,7 +215,7 @@ service cloud.firestore {
             (!('cambio' in data) || (data.cambio is number && data.cambio >= 0 && (!('pagoCon' in data) || data.cambio <= data.pagoCon)))
           )
         )
-        // Electronic payment change must be 0
+        // Electronic and Credit payment change must be 0
         && (
           data.metodoPago == 'EFECTIVO' || (
             (!('cambio' in data) || data.cambio == 0)
@@ -306,7 +306,27 @@ service cloud.firestore {
         && isSameTenant(existing());
     }
 
-    // 4. Ventas Mostrador (POS) Collection Rules (Strict Multi-Tenant Isolation, Terminal State Locking & Admin Deletion)
+    // 4. Produccion Log Collection Rules (Strict Multi-Tenant Isolation)
+    match /produccion_log/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && isSameTenant(resource.data);
+      allow list: if isSignedIn() && isSameTenant(resource.data);
+      allow create: if isSignedIn() && isValidId(logId) && isSameTenant(incoming());
+      allow update: if isSignedIn() && isValidId(logId) && isSameTenant(existing())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId);
+      allow delete: if isSignedIn() && isValidId(logId) && isSameTenant(existing()) && isTenantAdmin();
+    }
+
+    // 5. Compras Collection Rules (Strict Multi-Tenant Isolation)
+    match /compras/{compraId} {
+      allow get: if isSignedIn() && isValidId(compraId) && isSameTenant(resource.data);
+      allow list: if isSignedIn() && isSameTenant(resource.data);
+      allow create: if isSignedIn() && isValidId(compraId) && isSameTenant(incoming());
+      allow update: if isSignedIn() && isValidId(compraId) && isSameTenant(existing())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId);
+      allow delete: if isSignedIn() && isValidId(compraId) && isSameTenant(existing()) && isTenantAdmin();
+    }
+
+    // 6. Ventas Mostrador (POS) Collection Rules (Strict Multi-Tenant Isolation, Terminal State Locking & Admin Deletion)
     match /ventas/{ventaId} {
       allow get: if isSignedIn() 
         && isValidId(ventaId) 

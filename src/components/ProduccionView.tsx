@@ -66,17 +66,25 @@ export default function ProduccionView({
   const [salsasPz, setSalsasPz] = useState('');
   const [observaciones, setObservaciones] = useState('');
 
-  // Initial / Base warehouse stock state (stored in localStorage)
+  // Initial / Base warehouse stock state (Cloud-first with Local fallback for migration)
   const [baseStockHarina, setBaseStockHarina] = useState<number>(() => {
+    if (config?.stockBaseHarina !== undefined) return config.stockBaseHarina;
     const key = getScopedKey('t_control_stock_base_harina', user?.tenantId);
     const saved = localStorage.getItem(key);
     return saved !== null ? Number(saved) : 25; // Default 25 sacos if not set
   });
   const [baseStockGas, setBaseStockGas] = useState<number>(() => {
+    if (config?.stockBaseGas !== undefined) return config.stockBaseGas;
     const key = getScopedKey('t_control_stock_base_gas', user?.tenantId);
     const saved = localStorage.getItem(key);
     return saved !== null ? Number(saved) : 400; // Default 400 liters if not set
   });
+
+  // Sync state if Cloud config changes in background
+  useEffect(() => {
+    if (config?.stockBaseHarina !== undefined) setBaseStockHarina(config.stockBaseHarina);
+    if (config?.stockBaseGas !== undefined) setBaseStockGas(config.stockBaseGas);
+  }, [config?.stockBaseHarina, config?.stockBaseGas]);
   const [showAdjustStockModal, setShowAdjustStockModal] = useState(false);
   const [tempStockHarina, setTempStockHarina] = useState(baseStockHarina.toString());
   const [tempStockGas, setTempStockGas] = useState(baseStockGas.toString());

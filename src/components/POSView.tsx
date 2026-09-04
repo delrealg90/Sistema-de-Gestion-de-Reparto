@@ -92,8 +92,12 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
 
   const confirmWeight = () => {
     if (!showWeightModal) return;
-    const qty = parseFloat(tempWeight) || 0;
-    if (qty <= 0) return;
+    const qty = parseFloat(tempWeight);
+
+    if (isNaN(qty) || qty <= 0 || !isFinite(qty)) {
+      alert('Por favor ingresa una cantidad válida mayor a cero.');
+      return;
+    }
 
     const existing = cart.find(item => item.id === showWeightModal.id);
     if (existing) {
@@ -143,11 +147,18 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
   };
 
   // COMPUTATIONS
-  const subtotal = cart.reduce((acc, curr) => acc + (curr.precio * curr.cantidad), 0);
+  const subtotal = useMemo(() => {
+    const raw = cart.reduce((acc, curr) => acc + (curr.precio * curr.cantidad), 0);
+    return Math.round(raw * 100) / 100;
+  }, [cart]);
+
   const total = subtotal;
   const numericPagoCon = parseFloat(pagoCon) || 0;
-  const cambio = numericPagoCon > total ? (numericPagoCon - total) : 0;
-  const totalCajaHoy = ventasHoy.reduce((acc, curr) => acc + curr.total, 0);
+  const cambio = numericPagoCon > total ? Math.round((numericPagoCon - total) * 100) / 100 : 0;
+  const totalCajaHoy = useMemo(() => {
+    const raw = ventasHoy.reduce((acc, curr) => acc + curr.total, 0);
+    return Math.round(raw * 100) / 100;
+  }, [ventasHoy]);
 
   // CHECKOUT
   const handleCheckout = async () => {
