@@ -1,6 +1,6 @@
 {
-	"appId": "com.sistemareparto.app",
-	"appName": "Sistema de Gestion de Reparto",
+	"appId": "com.torticontrol.pro",
+	"appName": "TControlPRO",
 	"webDir": "dist",
 	"server": {
 		"androidScheme": "https",

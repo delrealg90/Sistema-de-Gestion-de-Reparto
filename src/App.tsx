@@ -19,7 +19,9 @@ import {
   getLocalDateString,
   limpiarHistorialOperativo,
   limpiarTodoDeFabrica,
-  syncRemotePOSVentasLocally
+  syncRemotePOSVentasLocally,
+  recordCashTransactionForSale,
+  recordInventoryMovementsForSale
 } from './utils/storage';
 import { Tienda, RepartoDia, ConfigGeneral, UserAccount } from './types';
 import RepartoSheet from './components/RepartoSheet';
@@ -656,9 +658,10 @@ export default function App() {
     }
   };
 
-  const handleCerrarReparto = () => {
-    if (!repartoActual) return;
-    const cerrado: RepartoDia = { ...repartoActual, completado: true, updatedAt: new Date().toISOString() };
+  const handleCerrarReparto = (finalRepartoObj?: RepartoDia, options?: { keepInCierreView?: boolean }) => {
+    const target = finalRepartoObj || repartoActual;
+    if (!target) return;
+    const cerrado: RepartoDia = { ...target, completado: true, updatedAt: new Date().toISOString() };
     const nuevos = repartos.map(r => r.id === cerrado.id ? cerrado : r);
     setRepartos(nuevos);
     saveRepartos(nuevos, user?.tenantId);
@@ -668,7 +671,10 @@ export default function App() {
     if (!isOnline) {
       triggerOfflineToast('Reparto cerrado localmente', 'Se sincronizará al recuperar conexión.');
     }
-    setActiveTab('control'); setControlSubTab('history');
+    if (!options?.keepInCierreView) {
+      setActiveTab('control'); 
+      setControlSubTab('history');
+    }
   };
 
   // Operational Handlers (POS, Production, Purchases)
@@ -677,6 +683,9 @@ export default function App() {
     setPosSales(nuevas);
     const key = getScopedKey('t_control_pos_sales', user?.tenantId);
     localStorage.setItem(key, JSON.stringify(nuevas));
+    // Immediately record local cash ledger and inventory movements (fully idempotent)
+    recordCashTransactionForSale(venta, user?.tenantId);
+    recordInventoryMovementsForSale(venta, user?.tenantId);
     if (user?.tenantId) setFirebasePOSSale(venta, user.tenantId, user.uid);
   };
 

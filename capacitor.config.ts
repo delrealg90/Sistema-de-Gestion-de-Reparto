@@ -1,8 +1,8 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.sistemareparto.app',
-  appName: 'Sistema de Gestion de Reparto',
+  appId: 'com.torticontrol.pro',
+  appName: 'TControlPRO',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

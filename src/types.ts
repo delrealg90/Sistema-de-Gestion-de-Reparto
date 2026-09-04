@@ -60,6 +60,7 @@ export interface RepartoDia {
   createdBy?: string;
   tenantId?: string;
   migratedAt?: string;
+  cierreDetalle?: any;
 }
 
 export interface ConfigGeneral {

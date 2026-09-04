@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Sistema de Gestion de Reparto</string>
-    <string name="title_activity_main">Sistema de Gestion de Reparto</string>
-    <string name="package_name">com.sistemareparto.app</string>
-    <string name="custom_url_scheme">com.sistemareparto.app</string>
+    <string name="app_name">TControlPRO</string>
+    <string name="title_activity_main">TControlPRO</string>
+    <string name="package_name">com.torticontrol.pro</string>
+    <string name="custom_url_scheme">com.torticontrol.pro</string>
 </resources>

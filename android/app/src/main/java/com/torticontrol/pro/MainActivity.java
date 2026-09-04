@@ -1,4 +1,4 @@
-package com.sistemareparto.app;
+package com.torticontrol.pro;
 
 import com.getcapacitor.BridgeActivity;
 

@@ -50,7 +50,7 @@ interface CierreViewProps {
   repartos: RepartoDia[];
   config: ConfigGeneral;
   onActualizarReparto: (updatedReparto: RepartoDia) => void;
-  onCerrarReparto: () => void;
+  onCerrarReparto: (finalRepartoObj?: RepartoDia, options?: { keepInCierreView?: boolean }) => void;
   isOnline: boolean;
   user: UserAccount | null;
 }
@@ -510,9 +510,9 @@ export default function CierreView({
     setIsFinalized(true);
     setShowConfirmModal(false);
 
-    // Call core closure handler which sets active to null
-    if (repartoActual) {
-      onCerrarReparto();
+    // Call core closure handler passing the explicit finalized object
+    if (activeReparto) {
+      onCerrarReparto(finalUpdatedReparto, { keepInCierreView: true });
     }
   };
 
