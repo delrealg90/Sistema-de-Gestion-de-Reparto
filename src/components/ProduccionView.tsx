@@ -43,14 +43,20 @@ interface ProduccionRegistro {
 
 interface ProduccionViewProps {
   user: UserAccount | null;
-  config?: ConfigGeneral;
+  config: ConfigGeneral;
   isOnline: boolean;
   onNavigateToPurchases?: () => void;
+  onSaveConfig: (cfg: ConfigGeneral) => void;
+  registros: ProduccionRegistro[];
+  onAgregarRegistro: (registro: ProduccionRegistro) => void;
+  onEliminarRegistro: (id: string) => void;
+  compras: any[];
 }
 
-export default function ProduccionView({ user, config, isOnline, onNavigateToPurchases }: ProduccionViewProps) {
-  const [registros, setRegistros] = useState<ProduccionRegistro[]>([]);
-  
+export default function ProduccionView({
+  user, config, isOnline, onNavigateToPurchases, onSaveConfig,
+  registros, onAgregarRegistro, onEliminarRegistro, compras
+}: ProduccionViewProps) {
   // Form state
   const [kgNormal, setKgNormal] = useState('');
   const [kgMedios, setKgMedios] = useState('');
@@ -77,43 +83,28 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
 
   const [notif, setNotif] = useState<string | null>(null);
 
-  useEffect(() => {
-    const key = getScopedKey('t_control_produccion_log', user?.tenantId);
-    const saved = localStorage.getItem(key);
-    if (saved) {
-      setRegistros(JSON.parse(saved));
-    } else {
-      setRegistros([]);
-    }
-  }, [user?.tenantId]);
-
   // Compute purchases of flour and gas from Compras log
   const [comprasHarina, setComprasHarina] = useState(0);
   const [comprasGas, setComprasGas] = useState(0);
 
   useEffect(() => {
     try {
-      const key = getScopedKey('t_control_compras', user?.tenantId);
-      const rawCompras = localStorage.getItem(key);
-      if (rawCompras) {
-        const parsed = JSON.parse(rawCompras);
-        let hTotal = 0;
-        let gTotal = 0;
-        parsed.forEach((c: any) => {
-          const prodLower = (c.producto || '').toLowerCase();
-          if (prodLower.includes('harina') || prodLower.includes('maiz') || prodLower.includes('maíz')) {
-            hTotal += Number(c.cantidad || 0);
-          } else if (prodLower.includes('gas') || prodLower.includes('lp') || prodLower.includes('litro')) {
-            gTotal += Number(c.cantidad || 0);
-          }
-        });
-        setComprasHarina(hTotal);
-        setComprasGas(gTotal);
-      }
+      let hTotal = 0;
+      let gTotal = 0;
+      compras.forEach((c: any) => {
+        const prodLower = (c.producto || '').toLowerCase();
+        if (prodLower.includes('harina') || prodLower.includes('maiz') || prodLower.includes('maíz')) {
+          hTotal += Number(c.cantidad || 0);
+        } else if (prodLower.includes('gas') || prodLower.includes('lp') || prodLower.includes('litro')) {
+          gTotal += Number(c.cantidad || 0);
+        }
+      });
+      setComprasHarina(hTotal);
+      setComprasGas(gTotal);
     } catch (e) {
       console.warn('Error reading purchases for inventory:', e);
     }
-  }, [registros]);
+  }, [compras]);
 
   const handleAgregarRegistro = (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,7 +123,7 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
     }
 
     const nuevo: ProduccionRegistro = {
-      id: Date.now().toString(),
+      id: 'prod_' + Date.now(),
       fecha: new Date().toISOString().split('T')[0],
       operador: user?.nombre || 'Operador Local',
       kgNormal: kNorm,
@@ -144,10 +135,7 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
       observaciones: observaciones.trim()
     };
 
-    const nuevos = [nuevo, ...registros];
-    setRegistros(nuevos);
-    const key = getScopedKey('t_control_produccion_log', user?.tenantId);
-    localStorage.setItem(key, JSON.stringify(nuevos));
+    onAgregarRegistro(nuevo);
 
     // Reset form
     setKgNormal('');
@@ -162,12 +150,9 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
     setTimeout(() => setNotif(null), 4000);
   };
 
-  const handleEliminarRegistro = (id: string) => {
+  const handleEliminarRegistroLocal = (id: string) => {
     if (confirm('¿Eliminar este registro de producción?')) {
-      const filtrados = registros.filter(r => r.id !== id);
-      setRegistros(filtrados);
-      const key = getScopedKey('t_control_produccion_log', user?.tenantId);
-      localStorage.setItem(key, JSON.stringify(filtrados));
+      onEliminarRegistro(id);
     }
   };
 
@@ -175,8 +160,13 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
     e.preventDefault();
     const h = parseFloat(tempStockHarina) || 0;
     const g = parseFloat(tempStockGas) || 0;
-    setBaseStockHarina(h);
-    setBaseStockGas(g);
+
+    onSaveConfig({
+      ...config,
+      stockBaseHarina: h,
+      stockBaseGas: g
+    });
+
     const keyH = getScopedKey('t_control_stock_base_harina', user?.tenantId);
     const keyG = getScopedKey('t_control_stock_base_gas', user?.tenantId);
     localStorage.setItem(keyH, h.toString());
@@ -528,7 +518,7 @@ export default function ProduccionView({ user, config, isOnline, onNavigateToPur
                         </div>
 
                         <button 
-                          onClick={() => handleEliminarRegistro(r.id)}
+                          onClick={() => handleEliminarRegistroLocal(r.id)}
                           className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

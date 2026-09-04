@@ -36,18 +36,20 @@ interface ComprasViewProps {
   config: ConfigGeneral;
   user: UserAccount | null;
   isOnline: boolean;
+  compras: CompraRecord[];
+  onRegistrarCompra: (compra: CompraRecord) => void;
+  onEliminarCompra: (id: string) => void;
 }
 
-export default function ComprasView({ config, user, isOnline }: ComprasViewProps) {
+export default function ComprasView({
+  config, user, isOnline, compras, onRegistrarCompra, onEliminarCompra
+}: ComprasViewProps) {
   // Input states
   const [proveedor, setProveedor] = useState('');
   const [producto, setProducto] = useState('');
   const [cantidad, setCantidad] = useState<string>('');
   const [costo, setCosto] = useState<string>('');
   const [successNotif, setSuccessNotif] = useState<string | null>(null);
-
-  // Purchases list
-  const [compras, setCompras] = useState<CompraRecord[]>([]);
 
   // Pre-defined suggestions for raw materials / suppliers to speed up entry (minimum taps)
   const proveedoresSugeridos = [
@@ -69,17 +71,6 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
     'Antiadherente Térmico (Pza)',
     'Servicio de Agua potable'
   ];
-
-  // Load existing purchases
-  useEffect(() => {
-    const key = getScopedKey('t_control_compras', user?.tenantId);
-    const saved = localStorage.getItem(key);
-    if (saved) {
-      setCompras(JSON.parse(saved));
-    } else {
-      setCompras([]);
-    }
-  }, [user?.tenantId]);
 
   // Compute total automatically
   const totalCalculado = parseFloat((Number(cantidad || 0) * Number(costo || 0)).toFixed(2));
@@ -120,40 +111,7 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
       comprador: user?.nombre || 'Usuario'
     };
 
-    // Update local list
-    const updatedCompras = [nuevaCompra, ...compras];
-    setCompras(updatedCompras);
-    const compraKey = getScopedKey('t_control_compras', user?.tenantId);
-    localStorage.setItem(compraKey, JSON.stringify(updatedCompras));
-
-    // Register into Audit logs and Timeline events so it updates the whole dashboard flow
-    const auditKey = getScopedKey('t_control_audit_logs', user?.tenantId);
-    const timelineKey = getScopedKey('t_control_timeline_events', user?.tenantId);
-
-    const auditLogs = JSON.parse(localStorage.getItem(auditKey) || '[]');
-    const timeline = JSON.parse(localStorage.getItem(timelineKey) || '[]');
-
-    const newAuditLog = {
-      id: 'audit-' + Date.now(),
-      fecha: new Date().toISOString(),
-      usuario: user?.nombre || 'Usuario',
-      rol: user?.role || 'repartidor',
-      evento: 'REGISTRO_COMPRA',
-      descripcion: `Se registró compra de ${cantidad} ${producto} a ${proveedor} por un total de $${totalCalculado.toFixed(2)} (${tipo}).`,
-      metadata: nuevaCompra
-    };
-
-    const newTimelineEvent = {
-      id: 'time-' + Date.now(),
-      fecha: new Date().toISOString(),
-      tipo: 'COMPRA',
-      titulo: `Compra registrada: $${totalCalculado.toFixed(2)}`,
-      subtitulo: `${proveedor} - ${producto} (${tipo === 'EFECTIVO' ? 'Efectivo' : 'A Crédito'})`,
-      detalles: `Cantidad: ${cantidad} x $${Number(costo).toFixed(2)} c/u.`
-    };
-
-    localStorage.setItem(auditKey, JSON.stringify([newAuditLog, ...auditLogs]));
-    localStorage.setItem(timelineKey, JSON.stringify([newTimelineEvent, ...timeline]));
+    onRegistrarCompra(nuevaCompra);
 
     // Trigger success state and clean inputs
     setSuccessNotif(`Compra registrada exitosamente como pago en ${tipo === 'EFECTIVO' ? 'Efectivo' : 'Crédito'}`);
@@ -167,12 +125,9 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
     }, 4000);
   };
 
-  const eliminarCompra = (id: string) => {
+  const eliminarCompraLocal = (id: string) => {
     if (confirm('¿Deseas eliminar este registro de compra?')) {
-      const filtered = compras.filter(c => c.id !== id);
-      setCompras(filtered);
-      const key = getScopedKey('t_control_compras', user?.tenantId);
-      localStorage.setItem(key, JSON.stringify(filtered));
+      onEliminarCompra(id);
     }
   };
 
@@ -364,7 +319,7 @@ export default function ComprasView({ config, user, isOnline }: ComprasViewProps
                     </span>
                   </div>
                   <button 
-                    onClick={() => eliminarCompra(c.id)}
+                    onClick={() => eliminarCompraLocal(c.id)}
                     className="p-2 hover:bg-rose-50 hover:text-rose-600 rounded-lg text-slate-400 transition-colors cursor-pointer"
                     title="Eliminar registro"
                   >

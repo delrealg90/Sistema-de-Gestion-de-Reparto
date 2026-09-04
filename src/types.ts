@@ -76,6 +76,8 @@ export interface ConfigGeneral {
   umbralMinimoHarinaSacos?: number; // Umbral mínimo de alerta para sacos de harina (ej. 10)
   umbralMinimoGasLitros?: number;   // Umbral mínimo de alerta para litros de gas (ej. 150)
   modoAltoContraste?: boolean;      // Modo alto contraste para exteriores/sol directo
+  stockBaseHarina?: number;         // Stock base de harina (sacos)
+  stockBaseGas?: number;            // Stock base de gas (litros)
   userId?: string;
   updatedBy?: string;
   tenantId?: string;
@@ -185,23 +187,27 @@ export interface POSItem {
 
 export interface POSVentaDirecta {
   id: string; // Identificador único de venta
+  fecha?: string; // YYYY-MM-DD
   fechaHora: string;
-  fechaCompleta: string; // ISO 8601
+  fechaCompleta?: string; // ISO 8601
   items: POSItem[];
   subtotal: number;
   total: number;
   pagoCon: number;
   cambio: number;
-  metodoPago: 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA';
+  metodoPago: 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'CREDITO';
   cajero: string;
   cajeroUid?: string;
-  tenantId: string;
-  totalKgTortilla: number;
-  totalKgMasa: number;
-  totalTotopos: number;
-  totalSalsas: number;
-  totalFrijol: number;
-  estado: 'COMPLETADA' | 'CANCELADA';
+  tenantId?: string;
+  userId?: string;
+  clienteId?: string;
+  clienteNombre?: string;
+  totalKgTortilla?: number;
+  totalKgMasa?: number;
+  totalTotopos?: number;
+  totalSalsas?: number;
+  totalFrijol?: number;
+  estado?: 'COMPLETADA' | 'CANCELADA';
   synced?: boolean;
   syncStatus?: 'PENDIENTE' | 'SINCRONIZANDO' | 'SINCRONIZADA' | 'ERROR';
   lastSyncedAt?: string;
@@ -229,7 +235,7 @@ export interface MovimientoCaja {
   ventaId: string; // Referencia de idempotencia: ventaId -> movimiento
   fecha: string;
   tipo: 'VENTA_POS' | 'INGRESO_RUTA' | 'GASTO' | 'AJUSTE';
-  metodoPago: 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA';
+  metodoPago: 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'CREDITO';
   importe: number;
   usuario: string;
   usuarioUid?: string;
@@ -248,5 +254,3 @@ export interface SyncOperation {
   attempts: number;
   lastError?: string;
 }
-
-

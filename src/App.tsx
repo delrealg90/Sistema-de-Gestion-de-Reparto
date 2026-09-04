@@ -71,6 +71,7 @@ import {
   setFirebaseReparto,
   deleteFirebaseReparto,
   clearAllFirebaseRepartos,
+  clearCollection,
   clearAllFirebaseData,
   seedDatabaseIfEmpty,
   logoutFirebase,
@@ -78,10 +79,18 @@ import {
   checkAuthRedirectResult,
   getUserProfile,
   forceSyncDatabase,
-  listenPOSVentas,
+  listenPOSSales,
+  setFirebasePOSSale,
+  listenProduccion,
+  setFirebaseProduccion,
+  listenCompras,
+  setFirebaseCompra,
+  listenAccounts,
+  setFirebaseAccount,
   createTenant,
   db
 } from './lib/firebase';
+import { getScopedKey } from './utils/storage';
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
@@ -170,6 +179,11 @@ export default function App() {
   const [config, setConfig] = useState<ConfigGeneral | null>(null);
   const [tiendas, setTiendas] = useState<Tienda[]>([]);
   const [repartos, setRepartos] = useState<RepartoDia[]>([]);
+  const [posSales, setPosSales] = useState<any[]>([]);
+  const [produccionLogs, setProduccionLogs] = useState<any[]>([]);
+  const [compras, setCompras] = useState<any[]>([]);
+  const [accounts, setAccounts] = useState<UserAccount[]>([]);
+
   const [repartoActual, setRepartoActual] = useState<RepartoDia | null>(null);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [showToast, setShowToast] = useState(false);
@@ -367,7 +381,7 @@ export default function App() {
     setIsForcingSync(true);
     try {
       const result = await forceSyncDatabase(
-        config, 
+        config!,
         tiendas, 
         repartos, 
         user.tenantId,
@@ -377,20 +391,14 @@ export default function App() {
       if (result.success) {
         triggerToast(
           'Sincronización Completada con Éxito',
-          `Integridad verificada con Firebase. ${result.pendingChangesPushed > 0 ? `Se han sincronizado ${result.pendingChangesPushed} registros pendientes con la nube.` : 'Todos los datos locales y remotos se encuentran 100% actualizados.'}`
+          `Integridad verificada con Firebase. ${result.pendingChangesPushed > 0 ? `Se han sincronizado ${result.pendingChangesPushed} registros pendientes.` : 'Todos los datos están actualizados.'}`
         );
       } else {
-        triggerToast(
-          'Aviso de Sincronización',
-          result.message || 'Los cambios se mantendrán respaldados localmente hasta restaurar la conexión.'
-        );
+        triggerToast('Aviso de Sincronización', result.message);
       }
     } catch (err: any) {
       console.error('Error al forzar sincronización:', err);
-      triggerToast(
-        'Aviso de Sincronización',
-        'No se pudo completar el enlace con Firebase. Todos los datos locales permanecen seguros.'
-      );
+      triggerToast('Aviso de Sincronización', 'No se pudo completar el enlace con Firebase.');
     } finally {
       setIsForcingSync(false);
     }
@@ -415,24 +423,26 @@ export default function App() {
     const activeTenantId = user?.tenantId;
     initializeStorage(activeTenantId);
     
-    // 1. Load from localStorage immediately for instantaneous offline start
-    const loadedConfig = getConfig(activeTenantId);
-    const loadedTiendas = getTiendas(activeTenantId);
+    // 1. Load from localStorage immediately
+    setConfig(getConfig(activeTenantId));
+    setTiendas(getTiendas(activeTenantId));
     const loadedRepartos = getRepartos(activeTenantId);
-    
-    setConfig(loadedConfig);
-    setTiendas(loadedTiendas);
     setRepartos(loadedRepartos);
 
-    // Check if there is an ongoing reparto
+    const keyPos = getScopedKey('t_control_pos_sales', activeTenantId);
+    setPosSales(JSON.parse(localStorage.getItem(keyPos) || '[]'));
+
+    const keyProd = getScopedKey('t_control_produccion_log', activeTenantId);
+    setProduccionLogs(JSON.parse(localStorage.getItem(keyProd) || '[]'));
+
+    const keyComp = getScopedKey('t_control_compras', activeTenantId);
+    setCompras(JSON.parse(localStorage.getItem(keyComp) || '[]'));
+
+    // Check for active reparto
     const activeId = getRepartoActualId(activeTenantId);
     if (activeId) {
       const active = loadedRepartos.find(r => r.id === activeId);
-      if (active && !active.completado) {
-        setRepartoActual(active);
-      } else {
-        setRepartoActualId(null, activeTenantId);
-      }
+      if (active && !active.completado) setRepartoActual(active);
     }
   }, [user?.tenantId]);
 
@@ -575,74 +585,171 @@ export default function App() {
   const userSyncKey = user && !user.isGuest ? (user.tenantId || user.uid) : null;
   const hasSeededRef = useRef(false);
 
-  // 2. Set up active real-time Firestore synchronization ONLY for registered users (non-guests)
+  // Set up active real-time Firestore synchronization
   useEffect(() => {
-    if (!userSyncKey || !config || !user?.tenantId) {
-      return;
-    }
+    if (!userSyncKey || !config || !user?.tenantId) return;
 
     if (!hasSeededRef.current) {
       hasSeededRef.current = true;
       seedDatabaseIfEmpty(config, tiendas, repartos, user.tenantId, user.uid);
     }
 
-    const unsubConfig = listenConfig(user.tenantId, (firebaseConfig) => {
-      if (firebaseConfig) {
-        setConfig(firebaseConfig);
-        saveConfig(firebaseConfig, user.tenantId);
+    const unsubConfig = listenConfig(user.tenantId, setConfig);
+    const unsubTiendas = listenTiendas(user.tenantId, setTiendas);
+    const unsubRepartos = listenRepartos(user.tenantId, (reps) => {
+      setRepartos(reps);
+      const activeId = getRepartoActualId(user.tenantId);
+      if (activeId) {
+        const active = reps.find(r => r.id === activeId);
+        if (active && !active.completado) setRepartoActual(active);
+        else { setRepartoActual(null); setRepartoActualId(null, user.tenantId); }
       }
     });
-
-    const unsubTiendas = listenTiendas(user.tenantId, (firebaseTiendas) => {
-      if (firebaseTiendas) {
-        setTiendas(firebaseTiendas);
-        saveTiendas(firebaseTiendas, user.tenantId);
-      }
-    });
-
-    const unsubRepartos = listenRepartos(user.tenantId, (firebaseRepartos) => {
-      if (firebaseRepartos) {
-        setRepartos(firebaseRepartos);
-        saveRepartos(firebaseRepartos, user.tenantId);
-        
-        // Sync active reparto details if it changed remotely or via cache
-        const currentActiveId = getRepartoActualId(user.tenantId);
-        if (currentActiveId) {
-          const active = firebaseRepartos.find(r => r.id === currentActiveId);
-          if (active && !active.completado) {
-            setRepartoActual(active);
-          } else {
-            setRepartoActual(null);
-            setRepartoActualId(null, user.tenantId);
-          }
-        }
-      }
-    });
-
-    const unsubVentas = listenPOSVentas(user.tenantId, (firebaseVentas) => {
+    const unsubPos = listenPOSSales(user.tenantId, (firebaseVentas) => {
       if (firebaseVentas && firebaseVentas.length > 0) {
+        setPosSales(firebaseVentas);
         syncRemotePOSVentasLocally(firebaseVentas, user.tenantId);
         window.dispatchEvent(new CustomEvent('t_control_pos_sync', { detail: { count: firebaseVentas.length } }));
       }
     });
+    const unsubProd = listenProduccion(user.tenantId, setProduccionLogs);
+    const unsubComp = listenCompras(user.tenantId, setCompras);
+    const unsubAcc = listenAccounts(user.tenantId, setAccounts);
 
     return () => {
-      unsubConfig();
-      unsubTiendas();
-      unsubRepartos();
-      unsubVentas();
+      unsubConfig(); unsubTiendas(); unsubRepartos();
+      unsubPos(); unsubProd(); unsubComp(); unsubAcc();
     };
-  }, [userSyncKey]);
+  }, [userSyncKey, config]);
 
   const handleLogout = async () => {
     persistUserSession(null);
-    try {
-      await logoutFirebase();
-    } catch (err) {
-      console.warn('Firebase logout warning:', err);
+    try { await logoutFirebase(); } catch (err) { console.warn(err); }
+    setIsLocked(false); setShowAppLogoutModal(false);
+  };
+
+  // Reparto Action Handlers
+  const handleIniciarReparto = (fecha: string, repartidor: string, ruta: string) => {
+    const nuevo = iniciarNuevoReparto(fecha, repartidor, ruta, tiendas, config!);
+    const nuevos = [nuevo, ...repartos];
+    setRepartos(nuevos);
+    saveRepartos(nuevos, user?.tenantId);
+    setRepartoActual(nuevo);
+    setRepartoActualId(nuevo.id, user?.tenantId);
+    if (user?.tenantId) setFirebaseReparto(nuevo, user.tenantId, user.uid);
+    if (!isOnline) {
+      triggerOfflineToast(
+        'Reparto iniciado offline',
+        'La nueva ruta de reparto se inició localmente.'
+      );
     }
-    setIsLocked(false);
-    setShowAppLogoutModal(false);
+  };
+
+  const handleActualizarReparto = (updatedReparto: RepartoDia) => {
+    setRepartoActual(updatedReparto);
+    const nuevos = repartos.map(r => r.id === updatedReparto.id ? updatedReparto : r);
+    setRepartos(nuevos);
+    saveRepartos(nuevos, user?.tenantId);
+    if (user?.tenantId) setFirebaseReparto(updatedReparto, user.tenantId, user.uid);
+    if (!isOnline) {
+      triggerOfflineToast('Cambios guardados localmente', 'Se sincronizarán automáticamente.');
+    }
+  };
+
+  const handleCerrarReparto = () => {
+    if (!repartoActual) return;
+    const cerrado: RepartoDia = { ...repartoActual, completado: true, updatedAt: new Date().toISOString() };
+    const nuevos = repartos.map(r => r.id === cerrado.id ? cerrado : r);
+    setRepartos(nuevos);
+    saveRepartos(nuevos, user?.tenantId);
+    setRepartoActual(null);
+    setRepartoActualId(null, user?.tenantId);
+    if (user?.tenantId) setFirebaseReparto(cerrado, user.tenantId, user.uid);
+    if (!isOnline) {
+      triggerOfflineToast('Reparto cerrado localmente', 'Se sincronizará al recuperar conexión.');
+    }
+    setActiveTab('control'); setControlSubTab('history');
+  };
+
+  // Operational Handlers (POS, Production, Purchases)
+  const handleRegistrarVenta = (venta: any) => {
+    const nuevas = [venta, ...posSales];
+    setPosSales(nuevas);
+    const key = getScopedKey('t_control_pos_sales', user?.tenantId);
+    localStorage.setItem(key, JSON.stringify(nuevas));
+    if (user?.tenantId) setFirebasePOSSale(venta, user.tenantId, user.uid);
+  };
+
+  const handleAgregarProduccion = (log: any) => {
+    const nuevas = [log, ...produccionLogs];
+    setProduccionLogs(nuevas);
+    const key = getScopedKey('t_control_produccion_log', user?.tenantId);
+    localStorage.setItem(key, JSON.stringify(nuevas));
+    if (user?.tenantId) setFirebaseProduccion(log, user.tenantId, user.uid);
+  };
+
+  const handleEliminarProduccion = (id: string) => {
+    const nuevas = produccionLogs.filter(l => l.id !== id);
+    setProduccionLogs(nuevas);
+    const key = getScopedKey('t_control_produccion_log', user?.tenantId);
+    localStorage.setItem(key, JSON.stringify(nuevas));
+  };
+
+  const handleRegistrarCompra = (compra: any) => {
+    const nuevas = [compra, ...compras];
+    setCompras(nuevas);
+    const key = getScopedKey('t_control_compras', user?.tenantId);
+    localStorage.setItem(key, JSON.stringify(nuevas));
+    if (user?.tenantId) setFirebaseCompra(compra, user.tenantId, user.uid);
+
+    // Register into Audit logs and Timeline locally
+    const auditKey = getScopedKey('t_control_audit_logs', user?.tenantId);
+    const auditLogs = JSON.parse(localStorage.getItem(auditKey) || '[]');
+    const newAuditLog = {
+      id: 'audit-' + Date.now(),
+      fecha: new Date().toISOString(),
+      usuario: user?.nombre || 'Usuario',
+      rol: user?.role || 'repartidor',
+      evento: 'REGISTRO_COMPRA',
+      descripcion: `Se registró compra de ${compra.cantidad} ${compra.producto} por $${compra.total}.`,
+      metadata: compra
+    };
+    localStorage.setItem(auditKey, JSON.stringify([newAuditLog, ...auditLogs]));
+  };
+
+  const handleEliminarCompra = (id: string) => {
+    const nuevas = compras.filter(c => c.id !== id);
+    setCompras(nuevas);
+    const key = getScopedKey('t_control_compras', user?.tenantId);
+    localStorage.setItem(key, JSON.stringify(nuevas));
+  };
+
+  const handleCreateUser = (newUser: UserAccount) => {
+    if (user?.tenantId) setFirebaseAccount(newUser, user.tenantId);
+  };
+
+  const handleCancelarReparto = () => {
+    if (!repartoActual) return;
+    const repartoId = repartoActual.id;
+    const nuevosRepartos = repartos.filter(r => r.id !== repartoId);
+    setRepartos(nuevosRepartos);
+    saveRepartos(nuevosRepartos, user?.tenantId);
+    setRepartoActual(null);
+    setRepartoActualId(null, user?.tenantId);
+    if (user && !user.isGuest) deleteFirebaseReparto(repartoId);
+    if (!isOnline) triggerOfflineToast('Reparto descartado', 'El reparto en curso ha sido descartado.');
+  };
+
+  const handleEliminarReparto = (id: string) => {
+    const nuevosRepartos = repartos.filter(r => r.id !== id);
+    setRepartos(nuevosRepartos);
+    saveRepartos(nuevosRepartos, user?.tenantId);
+    if (repartoActual && repartoActual.id === id) {
+      setRepartoActual(null);
+      setRepartoActualId(null, user?.tenantId);
+    }
+    if (user && !user.isGuest) deleteFirebaseReparto(id);
+    if (!isOnline) triggerOfflineToast('Reparto eliminado localmente', 'Se sincronizará cuando haya conexión.');
   };
 
   if (showSplash) {
@@ -697,136 +804,6 @@ export default function App() {
       />
     );
   }
-
-  // Action: Start new daily reparto sheet
-  const handleIniciarReparto = (fecha: string, repartidor: string, ruta: string) => {
-    const nuevo = iniciarNuevoReparto(fecha, repartidor, ruta, tiendas, config);
-    
-    // Save to local storage & state first for instant response
-    const nuevosRepartos = [nuevo, ...repartos];
-    setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos, user?.tenantId);
-    
-    setRepartoActual(nuevo);
-    setRepartoActualId(nuevo.id, user?.tenantId);
-
-    // Sync to Firebase
-    if (user && !user.isGuest && user.tenantId) {
-      setFirebaseReparto(nuevo, user.tenantId, user.uid);
-    }
-
-    if (!isOnline) {
-      triggerOfflineToast(
-        'Reparto iniciado offline',
-        'La nueva ruta de reparto se inició localmente. Los datos se guardaron en tu dispositivo y se sincronizarán al recuperar la conexión.'
-      );
-    }
-  };
-
-  // Action: Update daily sheet on editing values
-  const handleActualizarReparto = (updatedReparto: RepartoDia) => {
-    if (repartoActual && repartoActual.id === updatedReparto.id) {
-      setRepartoActual(updatedReparto);
-    }
-    
-    const exists = repartos.some(r => r.id === updatedReparto.id);
-    const nuevosRepartos = exists
-      ? repartos.map(r => r.id === updatedReparto.id ? updatedReparto : r)
-      : [updatedReparto, ...repartos];
-
-    setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos, user?.tenantId);
-
-    // Sync to Firebase
-    if (user && !user.isGuest && user.tenantId) {
-      setFirebaseReparto(updatedReparto, user.tenantId, user.uid);
-    }
-
-    if (!isOnline) {
-      triggerOfflineToast(
-        'Cambios guardados localmente',
-        'Las cantidades y los montos se guardaron localmente. Los datos se sincronizarán automáticamente al recuperar la conexión.'
-      );
-    }
-  };
-
-  // Action: Close active reparto and archive it
-  const handleCerrarReparto = () => {
-    if (!repartoActual) return;
-
-    const cerrado: RepartoDia = {
-      ...repartoActual,
-      completado: true,
-      updatedAt: new Date().toISOString()
-    };
-
-    const nuevosRepartos = repartos.map(r => r.id === cerrado.id ? cerrado : r);
-    setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos, user?.tenantId);
-
-    setRepartoActual(null);
-    setRepartoActualId(null, user?.tenantId);
-
-    // Sync to Firebase
-    if (user && !user.isGuest && user.tenantId) {
-      setFirebaseReparto(cerrado, user.tenantId, user.uid);
-    }
-
-    if (!isOnline) {
-      triggerOfflineToast(
-        'Reparto cerrado localmente',
-        'La ruta ha sido cerrada y guardada localmente en el historial. Se sincronizará con la nube al recuperar la conexión.'
-      );
-    }
-    
-    // Navigate automatically to history to review/print
-    setActiveTab('control');
-    setControlSubTab('history');
-  };
-
-  const handleCancelarReparto = () => {
-    if (!repartoActual) return;
-    const repartoId = repartoActual.id;
-    const nuevosRepartos = repartos.filter(r => r.id !== repartoId);
-    setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos, user?.tenantId);
-
-    setRepartoActual(null);
-    setRepartoActualId(null, user?.tenantId);
-
-    if (user && !user.isGuest) {
-      deleteFirebaseReparto(repartoId);
-    }
-
-    if (!isOnline) {
-      triggerOfflineToast(
-        'Reparto descartado',
-        'El reparto en curso ha sido descartado de tu dispositivo local.'
-      );
-    }
-  };
-
-  const handleEliminarReparto = (id: string) => {
-    const nuevosRepartos = repartos.filter(r => r.id !== id);
-    setRepartos(nuevosRepartos);
-    saveRepartos(nuevosRepartos, user?.tenantId);
-
-    if (repartoActual && repartoActual.id === id) {
-      setRepartoActual(null);
-      setRepartoActualId(null, user?.tenantId);
-    }
-
-    if (user && !user.isGuest) {
-      deleteFirebaseReparto(id);
-    }
-
-    if (!isOnline) {
-      triggerOfflineToast(
-        'Reparto eliminado localmente',
-        'La hoja de reparto se eliminó de tu dispositivo local y se sincronizará cuando haya conexión.'
-      );
-    }
-  };
 
   // Stores operations
   const handleAgregarTienda = (nuevaTienda: Omit<Tienda, 'id' | 'activo'>) => {
@@ -933,18 +910,24 @@ export default function App() {
     limpiarHistorialOperativo(user?.tenantId);
     setRepartoActual(null);
     setRepartos([]);
+    setPosSales([]);
+    setProduccionLogs([]);
+    setCompras([]);
 
-    if (user && !user.isGuest && user.tenantId) {
+    if (user?.tenantId) {
       try {
         await clearAllFirebaseRepartos(user.tenantId, user.uid);
+        await clearCollection('pos_sales', user.tenantId);
+        await clearCollection('produccion_log', user.tenantId);
+        await clearCollection('compras', user.tenantId);
       } catch (err) {
-        console.warn('Firebase clear repartos error:', err);
+        console.warn('Firebase clear history error:', err);
       }
     }
 
     triggerToast(
       'Historial y Cierres Reiniciados',
-      'Las hojas de reparto, cortes de caja y registros operativos se han reiniciado tanto en la nube como localmente.'
+      'Las hojas de reparto, cortes de caja y registros operativos se han reiniciado.'
     );
   };
 
@@ -1047,7 +1030,7 @@ export default function App() {
             )}
 
             {isOnline ? (
-              <div className="flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-100/80 dark:border-emerald-900/40 rounded-xl px-2 py-1 text-[10px] font-bold">
+              <div className="flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-100/80 dark:border-emerald-900/40 rounded-xl px-2 py-1 text-[10px] font-bold">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
                 <span className="hidden md:inline">En línea</span>
               </div>
@@ -1180,12 +1163,15 @@ export default function App() {
                       user={user}
                       onResumeReparto={(reparto) => {
                         setRepartoActual(reparto);
-                        setRepartoActualId(reparto.id);
+                        setRepartoActualId(reparto.id, user.tenantId);
                         setActiveTab('reparto');
                         setRepartoSubTab('close');
                       }}
                       onOpenShareModal={() => setIsShareModalOpen(true)}
                       onOpenInstallModal={() => setIsInstallModalOpen(true)}
+                      posSales={posSales}
+                      accounts={accounts}
+                      onRegistrarUsuario={handleCreateUser}
                     />
                   )}
                   {controlSubTab === 'history' && (
@@ -1268,14 +1254,22 @@ export default function App() {
                       config={config}
                       user={user}
                       isOnline={isOnline}
+                      ventasHoy={posSales}
+                      onRegistrarVenta={handleRegistrarVenta}
+                      tiendas={tiendas}
                     />
                   )}
                   {operacionesSubTab === 'production' && (
                     <ProduccionView 
-                      config={config}
+                      config={config!}
                       onNavigateToPurchases={() => setOperacionesSubTab('purchases')}
+                      onSaveConfig={handleSaveConfig}
                       user={user}
                       isOnline={isOnline}
+                      registros={produccionLogs}
+                      onAgregarRegistro={handleAgregarProduccion}
+                      onEliminarRegistro={handleEliminarProduccion}
+                      compras={compras}
                     />
                   )}
                   {operacionesSubTab === 'purchases' && (
@@ -1283,6 +1277,9 @@ export default function App() {
                       config={config}
                       user={user}
                       isOnline={isOnline}
+                      compras={compras}
+                      onRegistrarCompra={handleRegistrarCompra}
+                      onEliminarCompra={handleEliminarCompra}
                     />
                   )}
                 </>

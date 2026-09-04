@@ -46,7 +46,7 @@ import {
   AreaChart, 
   Area 
 } from 'recharts';
-import { RepartoDia, Tienda, UserAccount, UserRole, ConfigGeneral } from '../types';
+import { RepartoDia, Tienda, UserAccount, UserRole, ConfigGeneral, POSVentaDirecta } from '../types';
 import { getTiendas, getConfig, getLocalDateString } from '../utils/storage';
 import { getAppShareUrl, getWhatsAppShareText } from '../utils/share';
 
@@ -62,6 +62,9 @@ interface DashboardViewProps {
   onResumeReparto: (reparto: RepartoDia) => void;
   onOpenShareModal?: () => void;
   onOpenInstallModal?: () => void;
+  posSales: POSVentaDirecta[];
+  accounts: UserAccount[];
+  onRegistrarUsuario: (user: UserAccount) => void;
 }
 
 export default function DashboardView({ 
@@ -75,9 +78,11 @@ export default function DashboardView({
   user,
   onResumeReparto,
   onOpenShareModal,
-  onOpenInstallModal
+  onOpenInstallModal,
+  posSales,
+  accounts,
+  onRegistrarUsuario
 }: DashboardViewProps) {
-  const [accounts, setAccounts] = useState<UserAccount[]>([]);
   const [periodoFiltro, setPeriodoFiltro] = useState<'hoy' | '7dias' | 'total'>('hoy');
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   
@@ -89,13 +94,6 @@ export default function DashboardView({
   const [newUserPassword, setNewUserPassword] = useState('');
   const [userSuccessMessage, setUserSuccessMessage] = useState<string | null>(null);
   const [userErrorMessage, setUserErrorMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    const saved = localStorage.getItem('t_control_accounts');
-    if (saved) {
-      setAccounts(JSON.parse(saved));
-    }
-  }, []);
 
   const todayStr = useMemo(() => {
     return getLocalDateString(new Date());
@@ -382,9 +380,7 @@ export default function DashboardView({
       createdAt: new Date().toISOString()
     };
 
-    const updated = [...accounts, newAcc];
-    setAccounts(updated);
-    localStorage.setItem('t_control_accounts', JSON.stringify(updated));
+    onRegistrarUsuario(newAcc);
 
     setUserSuccessMessage(`¡Usuario creado! PIN de ${newUserNombre}: ${newUserPin}. Inicia sesión con PIN.`);
     

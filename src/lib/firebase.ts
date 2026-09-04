@@ -260,7 +260,7 @@ export async function deleteFirebaseReparto(id: string) {
 }
 
 // 4. Sync POS VENTAS MOSTRADOR
-export function listenPOSVentas(tenantId: string, onUpdate: (ventas: POSVentaDirecta[]) => void) {
+export function listenPOSSales(tenantId: string, onUpdate: (ventas: POSVentaDirecta[]) => void) {
   if (!tenantId) return () => {};
   const ventasColRef = collection(db, 'ventas');
   const q = query(ventasColRef, where('tenantId', '==', tenantId));
@@ -277,23 +277,20 @@ export function listenPOSVentas(tenantId: string, onUpdate: (ventas: POSVentaDir
   });
 }
 
-export async function setFirebasePOSVenta(
+export async function setFirebasePOSSale(
   venta: POSVentaDirecta, 
   tenantId: string, 
   userId?: string
 ): Promise<{ success: boolean; error?: string }> {
   if (!tenantId) return { success: false, error: "tenantId is required" };
-  const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid || venta.cajeroUid || 'unknown';
+  const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid || venta.userId || 'unknown';
   
-  // Utiliza venta.id como identificador determinístico para garantizar idempotencia total
   const ventaDocRef = doc(db, 'ventas', venta.id);
   const payload = {
     ...venta,
     tenantId,
     userId: activeUserId,
-    cajeroUid: activeUserId,
     synced: true,
-    syncStatus: 'SINCRONIZADA' as const,
     lastSyncedAt: new Date().toISOString()
   };
 
@@ -304,6 +301,114 @@ export async function setFirebasePOSVenta(
     const errMsg = error instanceof Error ? error.message : String(error);
     console.warn(`Firestore sync deferred for ventas/${venta.id}:`, errMsg);
     return { success: false, error: errMsg };
+  }
+}
+
+// 5. Sync PRODUCCION
+export function listenProduccion(tenantId: string, onUpdate: (logs: any[]) => void) {
+  if (!tenantId) return () => {};
+  const prodCollectionRef = collection(db, 'produccion_log');
+  const q = query(prodCollectionRef, where('tenantId', '==', tenantId));
+
+  return onSnapshot(q, (snapshot) => {
+    const logsList: any[] = [];
+    snapshot.forEach((doc) => {
+      logsList.push({ id: doc.id, ...doc.data() });
+    });
+    logsList.sort((a, b) => b.id.localeCompare(a.id));
+    onUpdate(logsList);
+  }, (error) => {
+    console.warn('Firestore snapshot error for produccion_log:', error);
+  });
+}
+
+export async function setFirebaseProduccion(log: any, tenantId: string, userId?: string) {
+  if (!tenantId) throw new Error("tenantId is required");
+  const docRef = doc(db, 'produccion_log', log.id);
+  const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid;
+  const { id, ...data } = log;
+  const payload = {
+    ...data,
+    tenantId,
+    userId: activeUserId || 'unknown',
+    createdBy: activeUserId || 'unknown'
+  };
+  await setDoc(docRef, payload, { merge: true });
+}
+
+// 6. Sync COMPRAS
+export function listenCompras(tenantId: string, onUpdate: (compras: any[]) => void) {
+  if (!tenantId) return () => {};
+  const comprasCollectionRef = collection(db, 'compras');
+  const q = query(comprasCollectionRef, where('tenantId', '==', tenantId));
+
+  return onSnapshot(q, (snapshot) => {
+    const comprasList: any[] = [];
+    snapshot.forEach((doc) => {
+      comprasList.push({ id: doc.id, ...doc.data() });
+    });
+    comprasList.sort((a, b) => b.id.localeCompare(a.id));
+    onUpdate(comprasList);
+  }, (error) => {
+    console.warn('Firestore snapshot error for compras:', error);
+  });
+}
+
+export async function setFirebaseCompra(compra: any, tenantId: string, userId?: string) {
+  if (!tenantId) throw new Error("tenantId is required");
+  const docRef = doc(db, 'compras', compra.id);
+  const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid;
+  const { id, ...data } = compra;
+  const payload = {
+    ...data,
+    tenantId,
+    userId: activeUserId || 'unknown',
+    createdBy: activeUserId || 'unknown'
+  };
+  await setDoc(docRef, payload, { merge: true });
+}
+
+// 7. Sync ACCOUNTS (Personal)
+export function listenAccounts(tenantId: string, onUpdate: (accounts: UserAccount[]) => void) {
+  if (!tenantId) return () => {};
+  const usersCollectionRef = collection(db, 'usuarios');
+  const q = query(usersCollectionRef, where('tenantId', '==', tenantId));
+
+  return onSnapshot(q, (snapshot) => {
+    const accountsList: UserAccount[] = [];
+    snapshot.forEach((doc) => {
+      accountsList.push({ uid: doc.id, ...doc.data() } as UserAccount);
+    });
+    onUpdate(accountsList);
+  }, (error) => {
+    console.warn('Firestore snapshot error for usuarios:', error);
+  });
+}
+
+export async function setFirebaseAccount(account: UserAccount, tenantId: string) {
+  if (!tenantId) throw new Error("tenantId is required");
+  const docRef = doc(db, 'usuarios', account.uid!);
+  const payload = {
+    ...account,
+    tenantId,
+    updatedAt: new Date().toISOString()
+  };
+  await setDoc(docRef, payload, { merge: true });
+}
+
+export async function clearCollection(colName: string, tenantId: string) {
+  if (!tenantId) return;
+  try {
+    const colRef = collection(db, colName);
+    const q = query(colRef, where('tenantId', '==', tenantId));
+    const snapshot = await getDocs(q);
+    if (!snapshot.empty) {
+      const batch = writeBatch(db);
+      snapshot.docs.forEach(d => batch.delete(d.ref));
+      await batch.commit();
+    }
+  } catch (error) {
+    console.warn(`Firestore clear ${colName} error:`, error);
   }
 }
 
@@ -323,7 +428,7 @@ export async function processPOSSyncQueue(
     if (op.entity === 'pos_venta') {
       try {
         updateSyncOperation(op.operationId, { status: 'SINCRONIZANDO', attempts: op.attempts + 1 }, tenantId);
-        const res = await setFirebasePOSVenta(op.payload, tenantId, userId);
+        const res = await setFirebasePOSSale(op.payload, tenantId, userId);
         if (res.success) {
           updateSyncOperation(op.operationId, { status: 'SINCRONIZADA' }, tenantId);
           processed++;
