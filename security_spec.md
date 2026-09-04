@@ -1,4 +1,4 @@
-# Security Specification: Sistema de Gestión de Reparto
+# Security Specification: TControlPRO
 
 ## 1. Data Invariants
 - **Identity Isolation**: A user's profile stored under `/usuarios/{usuarioId}` can ONLY be read and modified by the authentic user matching `request.auth.uid == usuarioId`.

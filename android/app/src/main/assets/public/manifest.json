@@ -1,6 +1,6 @@
 {
-  "name": "Sistema de Gestión de Reparto",
-  "short_name": "GestiónReparto",
+  "name": "TControlPRO",
+  "short_name": "TControlPRO",
   "description": "Sistema de gestión integral para producción, reparto, mostrador y cobranza de tortillerías.",
   "start_url": "/",
   "scope": "/",

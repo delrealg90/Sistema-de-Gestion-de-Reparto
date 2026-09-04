@@ -1,6 +1,6 @@
 /**
  * Service Worker Resiliente para Redes Inestables y Modo Offline
- * Sistema de Gestión de Reparto
+ * TControlPRO
  */
 
 const CACHE_NAME = 'gestion-reparto-v3-resilient';

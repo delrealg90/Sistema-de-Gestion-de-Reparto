@@ -21,7 +21,9 @@ import {
   limpiarTodoDeFabrica,
   syncRemotePOSVentasLocally,
   recordCashTransactionForSale,
-  recordInventoryMovementsForSale
+  recordInventoryMovementsForSale,
+  getCashTransactions,
+  getInventoryMovements
 } from './utils/storage';
 import { Tienda, RepartoDia, ConfigGeneral, UserAccount } from './types';
 import RepartoSheet from './components/RepartoSheet';
@@ -679,13 +681,43 @@ export default function App() {
 
   // Operational Handlers (POS, Production, Purchases)
   const handleRegistrarVenta = (venta: any) => {
-    const nuevas = [venta, ...posSales];
-    setPosSales(nuevas);
+    if (!venta?.id) return;
+
+    // Chequeo de ID único: prevenir duplicación en estado local
+    setPosSales(prev => {
+      if (prev.some(s => s.id === venta.id)) {
+        return prev;
+      }
+      return [venta, ...prev];
+    });
+
+    // Persistencia local en localStorage con verificación de existencia por ID
     const key = getScopedKey('t_control_pos_sales', user?.tenantId);
-    localStorage.setItem(key, JSON.stringify(nuevas));
-    // Immediately record local cash ledger and inventory movements (fully idempotent)
-    recordCashTransactionForSale(venta, user?.tenantId);
-    recordInventoryMovementsForSale(venta, user?.tenantId);
+    try {
+      const storedRaw = localStorage.getItem(key);
+      const storedList: any[] = storedRaw ? JSON.parse(storedRaw) : [];
+      if (!storedList.some(s => s.id === venta.id)) {
+        storedList.unshift(venta);
+        localStorage.setItem(key, JSON.stringify(storedList));
+      }
+    } catch (e) {
+      console.warn('Error al persistir venta POS localmente:', e);
+    }
+
+    // Chequeo de ID único antes de registrar el movimiento de caja (evita duplicación en offline/sync)
+    const existingCash = getCashTransactions(user?.tenantId);
+    const alreadyInCash = existingCash.some(tx => tx.ventaId === venta.id || tx.id === `tx_${venta.id}`);
+    if (!alreadyInCash) {
+      recordCashTransactionForSale(venta, user?.tenantId);
+    }
+
+    // Chequeo de ID único antes de registrar movimientos de inventario (evita doble descuento de stock)
+    const existingInv = getInventoryMovements(user?.tenantId);
+    const alreadyInInv = existingInv.some(m => m.ventaId === venta.id);
+    if (!alreadyInInv) {
+      recordInventoryMovementsForSale(venta, user?.tenantId);
+    }
+
     if (user?.tenantId) setFirebasePOSSale(venta, user.tenantId, user.uid);
   };
 
