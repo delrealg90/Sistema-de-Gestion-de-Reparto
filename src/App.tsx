@@ -233,7 +233,7 @@ export default function App() {
   // Determine which sub-tabs are visible for the user's role
   const controlSubTabs = [
     { id: 'metrics' as const, label: '📈 Métricas', roles: ['administrador'] },
-    ...(isSuperAdminUser ? [{ id: 'superadmin' as const, label: '🛡️ Red Global', roles: ['administrador'] }] : []),
+    { id: 'superadmin' as const, label: '🛡️ Red Global', roles: ['administrador'] },
     { id: 'history' as const, label: '📁 Historial', roles: ['administrador', 'repartidor'] },
     { id: 'settings' as const, label: '⚙️ Ajustes', roles: ['administrador', 'repartidor', 'cajero', 'produccion'] },
   ].filter(sub => sub.roles.includes(userRole));

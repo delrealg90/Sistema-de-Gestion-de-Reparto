@@ -144,10 +144,21 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
       onSuccess(userProfile);
     } catch (err: any) {
       console.warn("Google login error:", err);
-      if (inIframe) {
-        setError('El navegador bloqueó la ventana emergente de Google en esta vista previa integrada. Usa el botón "Entrar con Cuenta Demo" o regístrate con correo.');
+      const errorCode = err?.code || '';
+      const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+
+      if (errorCode === 'auth/unauthorized-domain') {
+        setError(`El dominio "${currentHost}" no está en la lista de dominios autorizados de Firebase Auth. Agrégalo en la consola de Firebase (Authentication > Ajustes > Dominios autorizados) o usa tu correo.`);
+      } else if (errorCode === 'auth/popup-blocked') {
+        setError('El navegador bloqueó la ventana emergente de Google. Habilita las ventanas emergentes (popups) para este sitio o usa tu correo.');
+      } else if (errorCode === 'auth/popup-closed-by-user') {
+        setError('La ventana de inicio de sesión de Google fue cerrada antes de completarse.');
+      } else if (errorCode === 'auth/operation-not-allowed') {
+        setError('El proveedor de Google no está activado en la consola de Firebase de este proyecto (Authentication > Sign-in method).');
+      } else if (inIframe) {
+        setError('El navegador bloqueó la ventana emergente de Google en esta vista previa integrada. Abre la app en una pestaña nueva o ingresa con tu correo.');
       } else {
-        setError('No se pudo iniciar sesión con Google. Intenta de nuevo o usa tu correo.');
+        setError(err?.message ? `Error con Google: ${err.message}` : 'No se pudo iniciar sesión con Google. Intenta de nuevo o usa tu correo y contraseña.');
       }
     } finally {
       setLoading(false);
