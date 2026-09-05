@@ -1142,3 +1142,129 @@ export async function logoutFirebase() {
     throw error;
   }
 }
+
+export interface GlobalTenantStats {
+  id: string;
+  nombre: string;
+  propietarioUid?: string;
+  estado?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  userCount?: number;
+}
+
+export interface GlobalUserStats {
+  uid: string;
+  email: string;
+  nombre: string;
+  role: string;
+  status: string;
+  tortilleria: string;
+  tenantId: string;
+  authProvider?: string;
+  lastLoginAt?: string;
+  createdAt?: string;
+}
+
+export interface PlatformOverview {
+  totalTenants: number;
+  totalUsers: number;
+  activeTodayCount: number;
+  active7DaysCount: number;
+  tenants: GlobalTenantStats[];
+  users: GlobalUserStats[];
+  lastUpdated: string;
+}
+
+/**
+ * Fetch platform-wide statistics for SuperAdmin (delrealg90@gmail.com)
+ */
+export async function fetchPlatformOverview(): Promise<PlatformOverview> {
+  try {
+    const [tenantsSnap, usersSnap] = await Promise.all([
+      getDocs(collection(db, 'tenants')),
+      getDocs(collection(db, 'usuarios'))
+    ]);
+
+    const users: GlobalUserStats[] = [];
+    const now = Date.now();
+    const oneDayMs = 24 * 60 * 60 * 1000;
+    const sevenDaysMs = 7 * oneDayMs;
+
+    let activeTodayCount = 0;
+    let active7DaysCount = 0;
+    const usersPerTenant: Record<string, number> = {};
+
+    usersSnap.forEach((d) => {
+      const data = d.data();
+      const lastLoginAt = data.lastLoginAt || data.createdAt;
+      let lastLoginTime = 0;
+      if (lastLoginAt) {
+        lastLoginTime = new Date(lastLoginAt).getTime();
+      }
+
+      if (lastLoginTime > 0) {
+        const diff = now - lastLoginTime;
+        if (diff <= oneDayMs) activeTodayCount++;
+        if (diff <= sevenDaysMs) active7DaysCount++;
+      }
+
+      const tenantId = data.tenantId || 'desconocido';
+      usersPerTenant[tenantId] = (usersPerTenant[tenantId] || 0) + 1;
+
+      users.push({
+        uid: d.id,
+        email: data.email || 'Sin correo',
+        nombre: data.nombre || 'Sin nombre',
+        role: data.role || data.rol || 'usuario',
+        status: data.status || 'activo',
+        tortilleria: data.tortilleria || 'Sin asignar',
+        tenantId,
+        authProvider: data.authProvider || (data.photoURL ? 'google.com' : 'password'),
+        lastLoginAt: data.lastLoginAt,
+        createdAt: data.createdAt
+      });
+    });
+
+    // Sort users by most recent activity
+    users.sort((a, b) => {
+      const timeA = a.lastLoginAt ? new Date(a.lastLoginAt).getTime() : 0;
+      const timeB = b.lastLoginAt ? new Date(b.lastLoginAt).getTime() : 0;
+      return timeB - timeA;
+    });
+
+    const tenants: GlobalTenantStats[] = [];
+    tenantsSnap.forEach((d) => {
+      const data = d.data();
+      tenants.push({
+        id: d.id,
+        nombre: data.nombre || 'Sin nombre',
+        propietarioUid: data.propietarioUid || data.ownerUid,
+        estado: data.estado || data.status || 'activo',
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
+        userCount: usersPerTenant[d.id] || 0
+      });
+    });
+
+    // Sort tenants by newest first
+    tenants.sort((a, b) => {
+      const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return timeB - timeA;
+    });
+
+    return {
+      totalTenants: tenants.length,
+      totalUsers: users.length,
+      activeTodayCount,
+      active7DaysCount,
+      tenants,
+      users,
+      lastUpdated: new Date().toISOString()
+    };
+  } catch (error) {
+    console.error("Error fetching platform overview:", error);
+    throw error;
+  }
+}

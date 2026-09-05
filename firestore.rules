@@ -61,6 +61,13 @@ service cloud.firestore {
       );
     }
 
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email != null && request.auth.token.email == 'delrealg90@gmail.com') ||
+        (hasUserProfile() && userProfileDoc().email == 'delrealg90@gmail.com')
+      );
+    }
+
     // Pillar 2: Validation Blueprints (Anti-Update-Gap)
 
     function isValidConfig(data) {
@@ -362,13 +369,13 @@ service cloud.firestore {
         && isTenantAdmin();
     }
 
-    // 5. Tenants Collection Rules (Owned by Creator / Admin)
+    // 5. Tenants Collection Rules (Owned by Creator / Admin or SuperAdmin)
     match /tenants/{tenantId} {
       allow get: if isSignedIn() 
         && isValidId(tenantId) 
-        && (tenantId == userTenantId() || isTenantOwner(resource.data));
+        && (tenantId == userTenantId() || isTenantOwner(resource.data) || isSuperAdmin());
       allow list: if isSignedIn() 
-        && (tenantId == userTenantId() || isTenantOwner(resource.data));
+        && (tenantId == userTenantId() || isTenantOwner(resource.data) || isSuperAdmin());
       allow create: if isSignedIn() 
         && isValidId(tenantId) 
         && isValidTenant(incoming()) 
@@ -376,7 +383,7 @@ service cloud.firestore {
       allow update: if isSignedIn() 
         && isValidId(tenantId) 
         && isValidTenant(incoming()) 
-        && isTenantOwner(existing())
+        && (isTenantOwner(existing()) || isSuperAdmin())
         // Owner UID cannot be maliciously changed
         && (!('ownerUid' in existing()) || incoming().ownerUid == existing().ownerUid)
         && (!('propietarioUid' in existing()) || incoming().propietarioUid == existing().propietarioUid);
@@ -391,12 +398,14 @@ service cloud.firestore {
           request.auth.uid == usuarioId 
           || (resource != null && resource.data.email == request.auth.token.email)
           || (resource != null && isSameTenant(resource.data))
+          || isSuperAdmin()
         );
       allow list: if isSignedIn() 
         && (
           resource.data.uid == request.auth.uid 
           || resource.data.email == request.auth.token.email
           || isSameTenant(resource.data)
+          || isSuperAdmin()
         );
       allow create: if isSignedIn() 
         && isValidId(usuarioId) 
@@ -405,9 +414,9 @@ service cloud.firestore {
       allow update: if isSignedIn() 
         && isValidId(usuarioId) 
         && isValidUsuario(incoming()) 
-        && (request.auth.uid == usuarioId || existing().email == request.auth.token.email)
+        && (request.auth.uid == usuarioId || existing().email == request.auth.token.email || isSuperAdmin())
         // 1. Tenant Immutability: User cannot transfer themselves to another tenant
-        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId)
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId || isSuperAdmin())
         // 2. Role & Privilege Immutability: User cannot elevate their own role
         && (!('role' in existing()) || incoming().role == existing().role)
         && (!('rol' in existing()) || incoming().rol == existing().rol)

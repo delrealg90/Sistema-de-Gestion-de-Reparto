@@ -65,6 +65,7 @@ interface DashboardViewProps {
   posSales: POSVentaDirecta[];
   accounts: UserAccount[];
   onRegistrarUsuario: (user: UserAccount) => void;
+  onOpenSuperAdminModal?: () => void;
 }
 
 export default function DashboardView({ 
@@ -81,7 +82,8 @@ export default function DashboardView({
   onOpenInstallModal,
   posSales,
   accounts,
-  onRegistrarUsuario
+  onRegistrarUsuario,
+  onOpenSuperAdminModal
 }: DashboardViewProps) {
   const [periodoFiltro, setPeriodoFiltro] = useState<'hoy' | '7dias' | 'total'>('hoy');
   const [copiedShareLink, setCopiedShareLink] = useState(false);
@@ -419,6 +421,18 @@ export default function DashboardView({
             >
               <Zap className="w-4 h-4 fill-white" />
               <span>Modo Express</span>
+            </button>
+          )}
+
+          {onOpenSuperAdminModal && (
+            <button 
+              type="button"
+              onClick={onOpenSuperAdminModal}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-95 min-h-[44px]"
+              title="Panel SuperAdmin: Métricas globales de usuarios y tortillerías"
+            >
+              <Shield className="w-4 h-4 text-indigo-200" />
+              <span>Red Global</span>
             </button>
           )}
 

@@ -62,8 +62,10 @@ import {
   ShoppingBag,
   Smartphone,
   Share2,
-  RefreshCw
+  RefreshCw,
+  ShieldCheck
 } from 'lucide-react';
+import SuperAdminModal, { SuperAdminView } from './components/SuperAdminModal';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   listenConfig,
@@ -175,7 +177,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'control' | 'reparto' | 'operaciones' | 'tiendas'>('reparto');
   
   // Sub-tabs state for each workspace
-  const [controlSubTab, setControlSubTab] = useState<'metrics' | 'history' | 'settings'>('metrics');
+  const [controlSubTab, setControlSubTab] = useState<'metrics' | 'history' | 'settings' | 'superadmin'>('metrics');
   const [repartoSubTab, setRepartoSubTab] = useState<'sheet' | 'express' | 'close'>('sheet');
   const [operacionesSubTab, setOperacionesSubTab] = useState<'pos' | 'production' | 'purchases'>('pos');
 
@@ -196,6 +198,7 @@ export default function App() {
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState(false);
   const [showAppLogoutModal, setShowAppLogoutModal] = useState(false);
+  const [showSuperAdminModal, setShowSuperAdminModal] = useState(false);
 
   useEffect(() => {
     const handleBeforeInstallPrompt = (e: Event) => {
@@ -225,10 +228,12 @@ export default function App() {
 
   const userRole = user?.isGuest ? 'repartidor' : (user?.role || 'repartidor');
   const visibleTabs = allTabs.filter(tab => tab.roles.includes(userRole));
+  const isSuperAdminUser = user?.email?.toLowerCase().trim() === 'delrealg90@gmail.com' || userRole === 'administrador';
 
   // Determine which sub-tabs are visible for the user's role
   const controlSubTabs = [
     { id: 'metrics' as const, label: '📈 Métricas', roles: ['administrador'] },
+    ...(isSuperAdminUser ? [{ id: 'superadmin' as const, label: '🛡️ Red Global', roles: ['administrador'] }] : []),
     { id: 'history' as const, label: '📁 Historial', roles: ['administrador', 'repartidor'] },
     { id: 'settings' as const, label: '⚙️ Ajustes', roles: ['administrador', 'repartidor', 'cajero', 'produccion'] },
   ].filter(sub => sub.roles.includes(userRole));
@@ -1095,6 +1100,19 @@ export default function App() {
               </span>
             </button>
 
+            {/* Red Global SuperAdmin Button */}
+            {isSuperAdminUser && (
+              <button
+                id="superadmin-global-metrics-btn"
+                onClick={() => setShowSuperAdminModal(true)}
+                className="p-2 text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 rounded-xl text-xs font-bold cursor-pointer transition-all active:scale-95 flex items-center gap-1.5 shadow-xs"
+                title="Panel SuperAdmin: Total de tortillerías y usuarios registrados"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-500" />
+                <span className="hidden sm:inline text-[11px] font-bold">Red Global</span>
+              </button>
+            )}
+
             {/* Share App Button */}
             <button
               onClick={() => setIsShareModalOpen(true)}
@@ -1213,6 +1231,13 @@ export default function App() {
                       posSales={posSales}
                       accounts={accounts}
                       onRegistrarUsuario={handleCreateUser}
+                      onOpenSuperAdminModal={() => setShowSuperAdminModal(true)}
+                    />
+                  )}
+                  {controlSubTab === 'superadmin' && (
+                    <SuperAdminView 
+                      currentUser={user}
+                      isModal={false}
                     />
                   )}
                   {controlSubTab === 'history' && (
@@ -1239,6 +1264,7 @@ export default function App() {
                       onOpenShareModal={() => setIsShareModalOpen(true)}
                       onOpenInstallModal={() => setIsInstallModalOpen(true)}
                       onRegisterAccount={handleRegisterAccount}
+                      onOpenSuperAdminModal={() => setShowSuperAdminModal(true)}
                     />
                   )}
                 </>
@@ -1424,6 +1450,13 @@ export default function App() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* SUPERADMIN GLOBAL NETWORK MODAL */}
+      <SuperAdminModal 
+        isOpen={showSuperAdminModal}
+        onClose={() => setShowSuperAdminModal(false)}
+        currentUser={user}
+      />
 
       {/* SPECIAL MEDIA PRINT STYLING HELPER */}
       <style>{`

@@ -81,6 +81,7 @@ interface SettingsPanelProps {
   onOpenShareModal?: () => void;
   onOpenInstallModal?: () => void;
   onRegisterAccount?: () => void;
+  onOpenSuperAdminModal?: () => void;
 }
 
 type SettingsSection = 'general' | 'datos' | 'movil' | 'cuenta';
@@ -99,7 +100,8 @@ export default function SettingsPanel({
   onToggleDarkMode,
   user,
   onOpenShareModal,
-  onOpenInstallModal
+  onOpenInstallModal,
+  onOpenSuperAdminModal
 }: SettingsPanelProps) {
   const [activeSection, setActiveSection] = useState<SettingsSection>('general');
 
@@ -2229,6 +2231,38 @@ export default function SettingsPanel({
 
           {isSeguridadCuentaOpen && (
             <div className="space-y-5 animate-in fade-in duration-200">
+              {/* SUPERADMIN GLOBAL NETWORK METRICS */}
+              {onOpenSuperAdminModal && (user?.email?.toLowerCase().includes('delrealg90') || user?.role === 'administrador') && (
+                <div className="bg-indigo-50/70 dark:bg-indigo-950/40 rounded-2xl border border-indigo-200 dark:border-indigo-800/60 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3.5">
+                    <div className="p-3 rounded-xl bg-indigo-600 text-white shadow-xs shrink-0 mt-0.5">
+                      <Shield className="w-5 h-5" />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                          Métricas Globales de Plataforma
+                        </h4>
+                        <span className="px-2 py-0.5 text-[10px] font-bold bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 rounded-full uppercase">
+                          SuperAdmin
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 max-w-xl leading-relaxed">
+                        Visualiza en tiempo real el censo de tortillerías registradas, total de cuentas de usuario creadas y cuántos operadores están activos hoy en todo TControlPRO.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenSuperAdminModal}
+                    className="w-full sm:w-auto px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 shrink-0 flex items-center justify-center gap-2"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>Ver Red Global</span>
+                  </button>
+                </div>
+              )}
+
               {/* USER PROFILE CARD (COLLAPSIBLE ACCORDION) */}
           {user && (
             <div className="bg-white dark:bg-slate-900 rounded-2xl border border-indigo-100/60 dark:border-indigo-950/60 p-5 sm:p-6 shadow-xs space-y-4 transition-colors">
