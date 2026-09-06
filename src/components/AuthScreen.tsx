@@ -70,7 +70,7 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
   
   // UX states
   const [error, setError] = useState<string | null>(null);
-  const [errorHelpType, setErrorHelpType] = useState<'unauthorized-domain' | 'operation-not-allowed' | null>(null);
+  const [errorHelpType, setErrorHelpType] = useState<'unauthorized-domain' | 'operation-not-allowed' | 'api-key-not-valid' | null>(null);
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
