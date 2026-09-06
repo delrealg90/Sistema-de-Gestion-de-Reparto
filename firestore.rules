@@ -38,7 +38,7 @@ service cloud.firestore {
     function userTenantId() {
       return request.auth.token.tenantId != null 
         ? request.auth.token.tenantId 
-        : (hasUserProfile() ? userProfileDoc().tenantId : null);
+        : (hasUserProfile() && ('tenantId' in userProfileDoc()) ? userProfileDoc().tenantId : null);
     }
 
     function isSameTenant(data) {
@@ -56,7 +56,7 @@ service cloud.firestore {
     }
 
     function isTenantAdmin() {
-      return isSignedIn() && hasUserProfile() && (
+      return isSignedIn() && hasUserProfile() && ('role' in userProfileDoc()) && (
         userProfileDoc().role == 'admin' || userProfileDoc().role == 'administrador'
       );
     }
@@ -64,7 +64,7 @@ service cloud.firestore {
     function isSuperAdmin() {
       return isSignedIn() && (
         (request.auth.token.email != null && request.auth.token.email == 'delrealg90@gmail.com') ||
-        (hasUserProfile() && userProfileDoc().email == 'delrealg90@gmail.com')
+        (hasUserProfile() && ('email' in userProfileDoc()) && userProfileDoc().email == 'delrealg90@gmail.com')
       );
     }
 
@@ -253,19 +253,18 @@ service cloud.firestore {
     match /config/{configId} {
       allow get: if isSignedIn() 
         && isValidId(configId) 
-        && (configId == userTenantId() || isSameTenant(resource.data));
+        && (configId == userTenantId() || isSameTenant(resource.data) || isSuperAdmin() || configId == 'tenant_default');
       // Query Enforcer: listing must target documents of the user's tenant
       allow list: if isSignedIn() 
-        && (configId == userTenantId() || isSameTenant(resource.data));
+        && (configId == userTenantId() || isSameTenant(resource.data) || isSuperAdmin() || configId == 'tenant_default');
       allow create: if isSignedIn() 
         && isValidId(configId) 
         && isValidConfig(incoming()) 
-        && (configId == userTenantId() || incoming().tenantId == userTenantId());
+        && (configId == userTenantId() || incoming().tenantId == userTenantId() || isSuperAdmin() || configId == 'tenant_default');
       allow update: if isSignedIn() 
         && isValidId(configId) 
         && isValidConfig(incoming()) 
-        && (configId == userTenantId() || isSameTenant(existing()))
-        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId); // Tenant immutability
+        && (configId == userTenantId() || isSameTenant(existing()) || isSuperAdmin() || configId == 'tenant_default');
       allow delete: if false; // Persistent system configuration cannot be deleted
     }
 
@@ -273,100 +272,99 @@ service cloud.firestore {
     match /tiendas/{tiendaId} {
       allow get: if isSignedIn() 
         && isValidId(tiendaId) 
-        && isSameTenant(resource.data);
+        && (isSameTenant(resource.data) || isSuperAdmin());
       // Query Enforcer: Query MUST include where('tenantId', '==', userTenantId())
       allow list: if isSignedIn() 
-        && isSameTenant(resource.data);
+        && (isSameTenant(resource.data) || isSuperAdmin());
       allow create: if isSignedIn() 
         && isValidId(tiendaId) 
         && isValidTienda(incoming()) 
-        && isSameTenant(incoming());
+        && (isSameTenant(incoming()) || isSuperAdmin());
       allow update: if isSignedIn() 
         && isValidId(tiendaId) 
         && isValidTienda(incoming()) 
-        && isSameTenant(existing())
-        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId); // Tenant immutability
+        && (isSameTenant(existing()) || isSuperAdmin())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId || isSuperAdmin()); // Tenant immutability
       allow delete: if isSignedIn() 
         && isValidId(tiendaId) 
-        && isSameTenant(existing());
+        && (isSameTenant(existing()) || isSuperAdmin());
     }
 
     // 3. Repartos Collection Rules (Strict Multi-Tenant Isolation & Query Enforcer)
     match /repartos/{repartoId} {
       allow get: if isSignedIn() 
         && isValidId(repartoId) 
-        && isSameTenant(resource.data);
+        && (isSameTenant(resource.data) || isSuperAdmin());
       // Query Enforcer: Query MUST include where('tenantId', '==', userTenantId())
       allow list: if isSignedIn() 
-        && isSameTenant(resource.data);
+        && (isSameTenant(resource.data) || isSuperAdmin());
       allow create: if isSignedIn() 
         && isValidId(repartoId) 
         && isValidReparto(incoming()) 
-        && isSameTenant(incoming());
+        && (isSameTenant(incoming()) || isSuperAdmin());
       allow update: if isSignedIn() 
         && isValidId(repartoId) 
         && isValidReparto(incoming()) 
-        && isSameTenant(existing())
-        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId); // Tenant immutability
+        && (isSameTenant(existing()) || isSuperAdmin())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId || isSuperAdmin()); // Tenant immutability
       allow delete: if isSignedIn() 
         && isValidId(repartoId) 
-        && isSameTenant(existing());
+        && (isSameTenant(existing()) || isSuperAdmin());
     }
 
     // 4. Produccion Log Collection Rules (Strict Multi-Tenant Isolation)
     match /produccion_log/{logId} {
-      allow get: if isSignedIn() && isValidId(logId) && isSameTenant(resource.data);
-      allow list: if isSignedIn() && isSameTenant(resource.data);
-      allow create: if isSignedIn() && isValidId(logId) && isSameTenant(incoming());
-      allow update: if isSignedIn() && isValidId(logId) && isSameTenant(existing())
-        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId);
-      allow delete: if isSignedIn() && isValidId(logId) && isSameTenant(existing()) && isTenantAdmin();
+      allow get: if isSignedIn() && isValidId(logId) && (isSameTenant(resource.data) || isSuperAdmin());
+      allow list: if isSignedIn() && (isSameTenant(resource.data) || isSuperAdmin());
+      allow create: if isSignedIn() && isValidId(logId) && (isSameTenant(incoming()) || isSuperAdmin());
+      allow update: if isSignedIn() && isValidId(logId) && (isSameTenant(existing()) || isSuperAdmin())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId || isSuperAdmin());
+      allow delete: if isSignedIn() && isValidId(logId) && ((isSameTenant(existing()) && isTenantAdmin()) || isSuperAdmin());
     }
 
     // 5. Compras Collection Rules (Strict Multi-Tenant Isolation)
     match /compras/{compraId} {
-      allow get: if isSignedIn() && isValidId(compraId) && isSameTenant(resource.data);
-      allow list: if isSignedIn() && isSameTenant(resource.data);
-      allow create: if isSignedIn() && isValidId(compraId) && isSameTenant(incoming());
-      allow update: if isSignedIn() && isValidId(compraId) && isSameTenant(existing())
-        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId);
-      allow delete: if isSignedIn() && isValidId(compraId) && isSameTenant(existing()) && isTenantAdmin();
+      allow get: if isSignedIn() && isValidId(compraId) && (isSameTenant(resource.data) || isSuperAdmin());
+      allow list: if isSignedIn() && (isSameTenant(resource.data) || isSuperAdmin());
+      allow create: if isSignedIn() && isValidId(compraId) && (isSameTenant(incoming()) || isSuperAdmin());
+      allow update: if isSignedIn() && isValidId(compraId) && (isSameTenant(existing()) || isSuperAdmin())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId || isSuperAdmin());
+      allow delete: if isSignedIn() && isValidId(compraId) && ((isSameTenant(existing()) && isTenantAdmin()) || isSuperAdmin());
     }
 
     // 6. Ventas Mostrador (POS) Collection Rules (Strict Multi-Tenant Isolation, Terminal State Locking & Admin Deletion)
     match /ventas/{ventaId} {
       allow get: if isSignedIn() 
         && isValidId(ventaId) 
-        && isSameTenant(resource.data);
+        && (isSameTenant(resource.data) || isSuperAdmin());
       // Query Enforcer: Query MUST include where('tenantId', '==', userTenantId())
       allow list: if isSignedIn() 
-        && isSameTenant(resource.data);
+        && (isSameTenant(resource.data) || isSuperAdmin());
       allow create: if isSignedIn() 
         && isValidId(ventaId) 
         && isValidVenta(incoming()) 
-        && isSameTenant(incoming());
+        && (isSameTenant(incoming()) || isSuperAdmin());
       allow update: if isSignedIn() 
         && isValidId(ventaId) 
         && isValidVenta(incoming()) 
-        && isSameTenant(existing())
-        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId) // Tenant immutability
+        && (isSameTenant(existing()) || isSuperAdmin())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId || isSuperAdmin()) // Tenant immutability
         // Terminal State & Data Locking:
         // Once a sale is COMPLETADA, financial fields (total, items, payment method, etc.) are permanently immutable.
-        // Status can only transition to CANCELADA if performed by an administrator.
+        // Status can only transition to CANCELADA if performed by an administrator or superadmin.
         && (!('estado' in existing()) || existing().estado != 'COMPLETADA' || (
           isCompletedVentaImmutable() && (
-            incoming().estado == 'COMPLETADA' || (incoming().estado == 'CANCELADA' && isTenantAdmin())
+            incoming().estado == 'COMPLETADA' || ((incoming().estado == 'CANCELADA' && isTenantAdmin()) || isSuperAdmin())
           )
         ))
         // A CANCELADA sale is terminal and cannot be reopened
         && (!('estado' in existing()) || existing().estado != 'CANCELADA' || (
           incoming().estado == 'CANCELADA' && isCompletedVentaImmutable()
         ));
-      // Delete operations are strictly restricted to Tenant Administrators
+      // Delete operations are strictly restricted to Tenant Administrators or SuperAdmin
       allow delete: if isSignedIn() 
         && isValidId(ventaId) 
-        && isSameTenant(existing())
-        && isTenantAdmin();
+        && ((isSameTenant(existing()) && isTenantAdmin()) || isSuperAdmin());
     }
 
     // 5. Tenants Collection Rules (Owned by Creator / Admin or SuperAdmin)

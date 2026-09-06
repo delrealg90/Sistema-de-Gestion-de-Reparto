@@ -23,8 +23,12 @@ import {
   Eye,
   EyeOff,
   Send,
-  HelpCircle
+  HelpCircle,
+  ExternalLink,
+  Copy,
+  Check
 } from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { getConfig, saveConfig } from '../utils/storage';
 import { registerWithEmail, loginWithEmail, loginWithGoogle, resetPasswordWithEmail } from '../lib/firebase';
 import { isRunningInIframe } from '../utils/share';
@@ -66,10 +70,20 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
   
   // UX states
   const [error, setError] = useState<string | null>(null);
+  const [errorHelpType, setErrorHelpType] = useState<'unauthorized-domain' | 'operation-not-allowed' | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   
   const inIframe = isRunningInIframe();
+
+  const handleCopyText = (text: string) => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2500);
+    }
+  };
 
   // Helper to validate email format
   const isValidEmail = (emailStr: string) => {
@@ -139,16 +153,24 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
       const errorCode = err?.code || '';
       const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
 
-      if (errorCode === 'auth/unauthorized-domain') {
-        setError(`El dominio "${currentHost}" no está en los dominios autorizados de Firebase Auth. Agrégalo en la consola de Firebase o inicia sesión con tu correo y contraseña.`);
+      if (errorCode === 'auth/unauthorized-domain' || err?.message?.includes('unauthorized domain')) {
+        setError(`El dominio "${currentHost || 'tortilleria-gestion.web.app'}" no está en los dominios autorizados de Firebase Auth.`);
+        setErrorHelpType('unauthorized-domain');
+      } else if (errorCode === 'auth/operation-not-allowed' || err?.message?.includes('operation-not-allowed')) {
+        setError('El proveedor de inicio de sesión con Google no está habilitado en la consola de Firebase.');
+        setErrorHelpType('operation-not-allowed');
       } else if (errorCode === 'auth/popup-blocked') {
         setError('El navegador bloqueó la ventana de Google. Habilita las ventanas emergentes para este sitio.');
+        setErrorHelpType(null);
       } else if (errorCode === 'auth/popup-closed-by-user') {
         setError('La ventana de Google se cerró antes de completar la autenticación.');
+        setErrorHelpType(null);
       } else if (inIframe) {
         setError('El navegador bloqueó la ventana emergente de Google en este visor. Abre la app en una nueva pestaña o ingresa con tu correo y contraseña.');
+        setErrorHelpType(null);
       } else {
         setError(mapFirebaseAuthError(err));
+        setErrorHelpType(null);
       }
     } finally {
       setLoading(false);
@@ -214,7 +236,15 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         onSuccess(userProfile);
       } catch (err: any) {
         console.error('Firebase Login error:', err);
+        const errorCode = err?.code || '';
         setError(mapFirebaseAuthError(err, false));
+        if (errorCode === 'auth/operation-not-allowed' || err?.message?.includes('operation-not-allowed')) {
+          setErrorHelpType('operation-not-allowed');
+        } else if (errorCode === 'auth/unauthorized-domain' || err?.message?.includes('unauthorized domain')) {
+          setErrorHelpType('unauthorized-domain');
+        } else {
+          setErrorHelpType(null);
+        }
       } finally {
         setLoading(false);
       }
@@ -268,7 +298,15 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         onSuccess(userProfile);
       } catch (err: any) {
         console.error('Firebase Registration error:', err);
+        const errorCode = err?.code || '';
         setError(mapFirebaseAuthError(err, true));
+        if (errorCode === 'auth/operation-not-allowed' || err?.message?.includes('operation-not-allowed')) {
+          setErrorHelpType('operation-not-allowed');
+        } else if (errorCode === 'auth/unauthorized-domain' || err?.message?.includes('unauthorized domain')) {
+          setErrorHelpType('unauthorized-domain');
+        } else {
+          setErrorHelpType(null);
+        }
       } finally {
         setLoading(false);
       }
@@ -350,6 +388,7 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
             onClick={() => { 
               setActiveTab('login'); 
               setError(null); 
+              setErrorHelpType(null);
               setSuccessMessage(null);
             }}
             className={`py-3 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
@@ -368,6 +407,7 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
             onClick={() => { 
               setActiveTab('register'); 
               setError(null); 
+              setErrorHelpType(null);
               setSuccessMessage(null);
             }}
             className={`py-3 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
@@ -403,10 +443,92 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="mb-4 bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5 text-rose-400 text-xs"
+              className="mb-4 space-y-3"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div className="font-semibold leading-relaxed">{error}</div>
+              <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5 text-rose-400 text-xs">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="font-semibold leading-relaxed">{error}</div>
+              </div>
+
+              {/* Guía Interactiva de Solución para Firebase Console */}
+              {errorHelpType === 'unauthorized-domain' && (
+                <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-xs text-slate-300 space-y-3">
+                  <div className="flex items-center gap-2 text-amber-400 font-bold">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>Cómo autorizar el dominio en Firebase Console</span>
+                  </div>
+                  <p className="text-slate-300 leading-relaxed">
+                    Firebase Auth bloquea solicitudes desde dominios no registrados previamente por motivos de seguridad.
+                  </p>
+
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] text-slate-400 font-medium">Dominio que debes agregar:</span>
+                    <div className="flex items-center justify-between gap-2 bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2">
+                      <code className="text-emerald-400 font-mono text-xs select-all">tortilleria-gestion.web.app</code>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyText('tortilleria-gestion.web.app')}
+                        className="flex items-center gap-1 text-[11px] font-semibold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                      >
+                        {copiedDomain ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedDomain ? 'Copiado' : 'Copiar'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-950/40 rounded-xl p-3 space-y-1.5 text-[11px] text-slate-400 leading-relaxed">
+                    <p className="font-semibold text-slate-300">Pasos rápidos:</p>
+                    <ol className="list-decimal list-inside space-y-1">
+                      <li>Haz clic en el enlace inferior para ir a la pestaña <b>Settings</b> de Firebase Auth.</li>
+                      <li>Busca la sección <b>Dominios autorizados</b> (Authorized domains).</li>
+                      <li>Pulsa <b>Agregar dominio</b> y pega <code className="text-emerald-300">tortilleria-gestion.web.app</code>.</li>
+                      <li>Guarda y recarga esta página.</li>
+                    </ol>
+                  </div>
+
+                  <a
+                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-950/30 transition-all cursor-pointer"
+                  >
+                    <span>Abrir Configuración de Firebase Console</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              )}
+
+              {errorHelpType === 'operation-not-allowed' && (
+                <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-xs text-slate-300 space-y-3">
+                  <div className="flex items-center gap-2 text-amber-400 font-bold">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>Cómo habilitar el inicio de sesión en Firebase Console</span>
+                  </div>
+                  <p className="text-slate-300 leading-relaxed">
+                    Los proyectos nuevos de Firebase vienen con todos los métodos de acceso desactivados por defecto hasta que tú los actives.
+                  </p>
+
+                  <div className="bg-slate-950/40 rounded-xl p-3 space-y-1.5 text-[11px] text-slate-400 leading-relaxed">
+                    <p className="font-semibold text-slate-300">Pasos para activar (1 minuto):</p>
+                    <ol className="list-decimal list-inside space-y-1">
+                      <li>Haz clic en el botón inferior para abrir <b>Métodos de acceso</b> en Firebase.</li>
+                      <li>Haz clic sobre <b>Correo electrónico/Contraseña</b> y activa el switch <b>Habilitar</b> (guarda los cambios).</li>
+                      <li>(Opcional) Haz clic sobre <b>Google</b>, actívalo y selecciona tu correo de soporte.</li>
+                      <li>Regresa aquí y pulsa nuevamente en Iniciar Sesión o Crear Cuenta.</li>
+                    </ol>
+                  </div>
+
+                  <a
+                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-950/30 transition-all cursor-pointer"
+                  >
+                    <span>Abrir Métodos de Acceso en Firebase Console</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              )}
             </motion.div>
           )}
 

@@ -529,12 +529,12 @@ export async function seedDatabaseIfEmpty(
     try {
       configDocSnapshot = await getDoc(configDocRef);
     } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `config/${tenantId}`);
+      console.warn(`Seed check warning for config/${tenantId}:`, err);
     }
     
     if (configDocSnapshot && !configDocSnapshot.exists()) {
       // Seed initial config
-      await updateFirebaseConfig(localConfig, tenantId, activeUserId);
+      await updateFirebaseConfig(localConfig, tenantId, activeUserId).catch(console.warn);
     }
 
     // Check if tiendas exist for this tenant
@@ -544,7 +544,7 @@ export async function seedDatabaseIfEmpty(
     try {
       tiendasSnapshot = await getDocs(qTiendas);
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'tiendas');
+      console.warn(`Seed check warning for tiendas (${tenantId}):`, err);
     }
     if (tiendasSnapshot && tiendasSnapshot.empty && localTiendas.length > 0) {
       // Batch write local tiendas
@@ -559,7 +559,7 @@ export async function seedDatabaseIfEmpty(
           createdBy: activeUserId || 'unknown'
         });
       });
-      await batch.commit();
+      await batch.commit().catch(console.warn);
     }
 
     // Check if repartos exist for this tenant
@@ -569,7 +569,7 @@ export async function seedDatabaseIfEmpty(
     try {
       repartosSnapshot = await getDocs(qRepartos);
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'repartos');
+      console.warn(`Seed check warning for repartos (${tenantId}):`, err);
     }
     if (repartosSnapshot && repartosSnapshot.empty && localRepartos.length > 0) {
       const batch = writeBatch(db);

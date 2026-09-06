@@ -512,10 +512,10 @@ export default function App() {
 
         // Case B: Active local user already exists
         const isSameAccount = activeLocalUser.uid === firebaseUser.uid || 
-          (activeLocalUser.email && firebaseUser.email && activeLocalUser.email.toLowerCase() === firebaseUser.email.toLowerCase());
+          (Boolean(activeLocalUser.email) && Boolean(firebaseUser.email) && activeLocalUser.email.toLowerCase() === firebaseUser.email.toLowerCase());
 
         if (isSameAccount) {
-          // Keep profile fresh in background, preserving existing tenantId
+          // Keep profile fresh in background, ensuring valid dedicated tenantId
           try {
             const freshProfile = await getUserProfile(firebaseUser.uid);
             if (freshProfile) {
@@ -525,10 +525,15 @@ export default function App() {
                 alert('Tu cuenta ha sido desactivada por el administrador.');
                 return;
               }
+              let targetTenantId = freshProfile.tenantId || (activeLocalUser.tenantId !== 'tenant_default' ? activeLocalUser.tenantId : '');
+              if (!targetTenantId || targetTenantId === 'tenant_default') {
+                targetTenantId = await createTenant(freshProfile.tortilleria || activeLocalUser.tortilleria || 'Mi Tortillería', firebaseUser.uid);
+                await setDoc(doc(db, 'usuarios', firebaseUser.uid), { tenantId: targetTenantId }, { merge: true }).catch(console.warn);
+              }
               const merged: UserAccount = {
                 ...activeLocalUser,
                 ...freshProfile,
-                tenantId: freshProfile.tenantId || activeLocalUser.tenantId || 'tenant_default',
+                tenantId: targetTenantId,
                 photoURL: freshProfile.photoURL || firebaseUser.photoURL || activeLocalUser.photoURL
               };
               persistUserSession(merged);
@@ -536,16 +541,45 @@ export default function App() {
           } catch (e) {
             console.warn('Error refreshing active profile:', e);
           }
-        } else if (activeLocalUser.authProvider === 'google.com') {
-          // User switched accounts via Google popup
+        } else {
+          // User in Firebase Auth differs from local cache (e.g. user logged in via Google/Email)
           try {
-            const profile = await getUserProfile(firebaseUser.uid);
-            if (profile && profile.status !== 'inactivo') {
+            let profile = await getUserProfile(firebaseUser.uid);
+            if (profile) {
+              if (profile.status === 'inactivo') {
+                await logoutFirebase().catch(console.warn);
+                return;
+              }
+              if (!profile.tenantId || profile.tenantId === 'tenant_default') {
+                const autoTenantId = await createTenant(profile.tortilleria || 'Mi Tortillería', firebaseUser.uid);
+                profile.tenantId = autoTenantId;
+                await setDoc(doc(db, 'usuarios', firebaseUser.uid), { tenantId: autoTenantId }, { merge: true }).catch(console.warn);
+              }
               persistUserSession(profile);
+              setIsLocked(false);
+            } else {
+              // Self-heal missing Firestore profile with a dedicated tenant
+              const autoTenantId = await createTenant('Mi Tortillería', firebaseUser.uid);
+              const autoProfile: UserAccount = {
+                uid: firebaseUser.uid,
+                tenantId: autoTenantId,
+                email: firebaseUser.email || '',
+                nombre: firebaseUser.displayName || 'Usuario de Google',
+                role: 'administrador',
+                status: 'activo',
+                tortilleria: 'Mi Tortillería',
+                pin: Math.floor(1000 + Math.random() * 9000).toString(),
+                photoURL: firebaseUser.photoURL || '',
+                authProvider: firebaseUser.providerData?.[0]?.providerId || 'google.com',
+                lastLoginAt: new Date().toISOString(),
+                createdAt: new Date().toISOString()
+              };
+              await setDoc(doc(db, 'usuarios', firebaseUser.uid), autoProfile).catch(console.warn);
+              persistUserSession(autoProfile);
               setIsLocked(false);
             }
           } catch (e) {
-            console.warn('Error switching Google account:', e);
+            console.warn('Error switching to authenticated user:', e);
           }
         }
       } else {
