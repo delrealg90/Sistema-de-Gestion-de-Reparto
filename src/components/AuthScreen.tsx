@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Mail, 
@@ -11,22 +11,23 @@ import {
   User, 
   Building2, 
   ArrowRight, 
-  KeyRound, 
   Wifi, 
   WifiOff, 
   ShieldCheck, 
   AlertCircle,
-  HelpCircle,
   Share2,
-  ExternalLink,
   Smartphone,
-  Sparkles,
   CheckCircle2,
-  X
+  LogIn,
+  UserPlus,
+  Eye,
+  EyeOff,
+  Send,
+  HelpCircle
 } from 'lucide-react';
-import { getTiendas, getConfig, saveConfig } from '../utils/storage';
-import { registerWithEmail, loginWithEmail, loginWithGoogle } from '../lib/firebase';
-import { getAppShareUrl, isRunningInIframe } from '../utils/share';
+import { getConfig, saveConfig } from '../utils/storage';
+import { registerWithEmail, loginWithEmail, loginWithGoogle, resetPasswordWithEmail } from '../lib/firebase';
+import { isRunningInIframe } from '../utils/share';
 import { UserAccount } from '../types';
 
 interface AuthScreenProps {
@@ -36,89 +37,83 @@ interface AuthScreenProps {
   onOpenInstallModal?: () => void;
 }
 
-const DEFAULT_DEMO_ACCOUNT: UserAccount = {
-  uid: 'admin_demo_default',
-  tenantId: 'tenant_demo_pro',
-  email: 'admin@tcontrolpro.com',
-  nombre: 'Administrador Demo',
-  role: 'administrador',
-  status: 'activo',
-  tortilleria: 'Tortillería La Central',
-  pin: '1234',
-  authProvider: 'password',
-  lastLoginAt: new Date().toISOString(),
-  createdAt: new Date().toISOString()
-};
-
 export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOpenInstallModal }: AuthScreenProps) {
-  const [isLogin, setIsLogin] = useState(true);
+  // Navigation: 'login' | 'register'
+  const [activeTab, setActiveTab] = useState<'login' | 'register'>('login');
   
-  // Fields state
+  // Login & Registration fields
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  
+  // Registration-only fields
   const [nombre, setNombre] = useState('');
   const [tortilleria, setTortilleria] = useState('');
-  const [password, setPassword] = useState('');
-  const [pin, setPin] = useState('');
-  const [usePinLogin, setUsePinLogin] = useState(false);
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  // Field touch states for real-time validation feedback
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
+  const [confirmPasswordTouched, setConfirmPasswordTouched] = useState(false);
+  
+  // Password reset modal state
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetSuccess, setResetSuccess] = useState<string | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
   
   // UX states
   const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [registeredAccounts, setRegisteredAccounts] = useState<UserAccount[]>([DEFAULT_DEMO_ACCOUNT]);
   
   const inIframe = isRunningInIframe();
-  const shareUrl = getAppShareUrl();
 
-  // Load cached accounts for offline login (always preserving demo account)
-  useEffect(() => {
-    const loaded = localStorage.getItem('t_control_accounts');
-    let accounts: UserAccount[] = [DEFAULT_DEMO_ACCOUNT];
-    if (loaded) {
-      try {
-        const parsed = JSON.parse(loaded);
-        const realAccounts = parsed.filter((a: any) => !a.isGuest);
-        if (realAccounts.length > 0) {
-          const hasDemo = realAccounts.some((a: any) => a.pin === '1234' || a.email === 'admin@tcontrolpro.com');
-          accounts = hasDemo ? realAccounts : [...realAccounts, DEFAULT_DEMO_ACCOUNT];
-        }
-      } catch (e) {
-        accounts = [DEFAULT_DEMO_ACCOUNT];
-      }
-    }
-    setRegisteredAccounts(accounts);
-  }, []);
-
-  // Quick 1-click Demo Access handler
-  const handleQuickDemoLogin = (e?: React.MouseEvent) => {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
-    setError(null);
-    setLoading(true);
-
-    const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== DEFAULT_DEMO_ACCOUNT.email.toLowerCase());
-    const updated = [...filtered, DEFAULT_DEMO_ACCOUNT];
-    setRegisteredAccounts(updated);
-    localStorage.setItem('t_control_accounts', JSON.stringify(updated));
-    localStorage.setItem('t_control_logged_user', JSON.stringify(DEFAULT_DEMO_ACCOUNT));
-
-    try {
-      const currentConfig = getConfig(DEFAULT_DEMO_ACCOUNT.tenantId);
-      if (currentConfig) {
-        currentConfig.nombreTortilleria = DEFAULT_DEMO_ACCOUNT.tortilleria;
-        saveConfig(currentConfig, DEFAULT_DEMO_ACCOUNT.tenantId);
-      }
-    } catch (err) {
-      console.warn(err);
-    }
-
-    setTimeout(() => {
-      setLoading(false);
-      onSuccess(DEFAULT_DEMO_ACCOUNT);
-    }, 150);
+  // Helper to validate email format
+  const isValidEmail = (emailStr: string) => {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailStr.trim());
   };
 
+  // Human-readable error translator for Firebase Auth
+  const mapFirebaseAuthError = (err: any, isRegistration: boolean = false): string => {
+    const code = err?.code || '';
+    const message = err?.message || '';
+
+    switch (code) {
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+        return isRegistration 
+          ? 'Error al procesar las credenciales. Intenta de nuevo.' 
+          : 'El correo electrónico o la contraseña son incorrectos. Por favor verifica tus datos.';
+      case 'auth/invalid-email':
+        return 'El formato del correo electrónico no es válido. Ejemplo: usuario@gmail.com';
+      case 'auth/email-already-in-use':
+        return 'Ya existe una cuenta registrada con este correo electrónico. Pulsa en "Iniciar Sesión" para ingresar con tu contraseña.';
+      case 'auth/weak-password':
+        return 'La contraseña es demasiado débil. Debe tener al menos 6 caracteres seguros.';
+      case 'auth/user-disabled':
+        return 'Esta cuenta ha sido inhabilitada por administración. Por favor contacta al soporte técnico.';
+      case 'auth/too-many-requests':
+        return 'Demasiados intentos fallidos. Por seguridad, la cuenta se ha bloqueado temporalmente. Espera unos minutos o restablece tu contraseña.';
+      case 'auth/network-request-failed':
+        return 'Error de conexión con los servidores de Firebase. Verifica tu conexión a internet.';
+      case 'auth/operation-not-allowed':
+        return 'El inicio de sesión con correo y contraseña no está habilitado en la consola de Firebase.';
+      case 'auth/unauthorized-domain':
+        return 'El dominio actual no está en la lista de dominios autorizados de Firebase Auth.';
+      case 'auth/popup-blocked':
+        return 'El navegador bloqueó la ventana emergente. Habilita las ventanas emergentes en este sitio.';
+      case 'auth/popup-closed-by-user':
+        return 'La ventana emergente de autenticación fue cerrada antes de finalizar.';
+      default:
+        return message || 'Ocurrió un error durante la autenticación. Intenta nuevamente.';
+    }
+  };
+
+  // Google Sign-In handler (federated Firebase Auth)
   const handleGoogleLogin = async (e?: React.MouseEvent) => {
     if (e) {
       e.preventDefault();
@@ -129,16 +124,13 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
       return;
     }
     setError(null);
+    setSuccessMessage(null);
     setLoading(true);
 
     try {
       const userProfile = await loginWithGoogle();
 
-      // Cache account locally
-      const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== userProfile.email.toLowerCase());
-      const updated = [...filtered, userProfile];
-      setRegisteredAccounts(updated);
-      localStorage.setItem('t_control_accounts', JSON.stringify(updated));
+      // Cache account in local store
       localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
       
       onSuccess(userProfile);
@@ -148,91 +140,64 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
       const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
 
       if (errorCode === 'auth/unauthorized-domain') {
-        setError(`El dominio "${currentHost}" no está en la lista de dominios autorizados de Firebase Auth. Agrégalo en la consola de Firebase (Authentication > Ajustes > Dominios autorizados) o usa tu correo.`);
+        setError(`El dominio "${currentHost}" no está en los dominios autorizados de Firebase Auth. Agrégalo en la consola de Firebase o inicia sesión con tu correo y contraseña.`);
       } else if (errorCode === 'auth/popup-blocked') {
-        setError('El navegador bloqueó la ventana emergente de Google. Habilita las ventanas emergentes (popups) para este sitio o usa tu correo.');
+        setError('El navegador bloqueó la ventana de Google. Habilita las ventanas emergentes para este sitio.');
       } else if (errorCode === 'auth/popup-closed-by-user') {
-        setError('La ventana de inicio de sesión de Google fue cerrada antes de completarse.');
-      } else if (errorCode === 'auth/operation-not-allowed') {
-        setError('El proveedor de Google no está activado en la consola de Firebase de este proyecto (Authentication > Sign-in method).');
+        setError('La ventana de Google se cerró antes de completar la autenticación.');
       } else if (inIframe) {
-        setError('El navegador bloqueó la ventana emergente de Google en esta vista previa integrada. Abre la app en una pestaña nueva o ingresa con tu correo.');
+        setError('El navegador bloqueó la ventana emergente de Google en este visor. Abre la app en una nueva pestaña o ingresa con tu correo y contraseña.');
       } else {
-        setError(err?.message ? `Error con Google: ${err.message}` : 'No se pudo iniciar sesión con Google. Intenta de nuevo o usa tu correo y contraseña.');
+        setError(mapFirebaseAuthError(err));
       }
     } finally {
       setLoading(false);
     }
   };
 
+  // Submit handler for Email and Password (Login or Register)
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setLoading(true);
+    setSuccessMessage(null);
 
-    // 1. PIN Login path
-    if (isLogin && usePinLogin) {
-      if (!pin || pin.length !== 4) {
-        setError('El PIN de acceso debe tener exactamente 4 dígitos.');
-        setLoading(false);
-        return;
-      }
+    setEmailTouched(true);
+    setPasswordTouched(true);
+    if (activeTab === 'register') {
+      setConfirmPasswordTouched(true);
+    }
 
-      let account = registeredAccounts.find(acc => acc.pin === pin);
-      // Fallback: 1234 always unlocks demo admin
-      if (!account && pin === '1234') {
-        account = DEFAULT_DEMO_ACCOUNT;
-      }
+    const cleanEmail = email.trim().toLowerCase();
 
-      if (account) {
-        localStorage.setItem('t_control_logged_user', JSON.stringify(account));
-        onSuccess(account);
-      } else {
-        setError('PIN incorrecto. Usa el PIN demo 1234 o ingresa con correo.');
-        setLoading(false);
-      }
+    // Basic common validations
+    if (!cleanEmail) {
+      setError('Por favor ingresa tu correo electrónico.');
       return;
     }
 
-    // 2. Standard Login path
-    if (isLogin) {
-      if (!email || !password) {
-        setError('Por favor completa todos los campos.');
-        setLoading(false);
-        return;
-      }
+    if (!isValidEmail(cleanEmail)) {
+      setError('El formato del correo electrónico es inválido. Ejemplo: usuario@gmail.com');
+      return;
+    }
 
-      const cleanEmail = email.toLowerCase().trim();
+    if (!password) {
+      setError('Por favor ingresa tu contraseña.');
+      return;
+    }
 
-      // Intercept demo credentials directly for immediate entrance
-      if (cleanEmail === 'admin@tcontrolpro.com' && password === 'admin123') {
-        handleQuickDemoLogin();
-        return;
-      }
+    if (!isOnline) {
+      setError('Se requiere conexión a internet para autenticar con Firebase.');
+      return;
+    }
 
-      if (!isOnline) {
-        // Offline fallback login via local cache
-        const account = registeredAccounts.find(
-          acc => acc.email.toLowerCase().trim() === cleanEmail
-        );
-        if (account) {
-          localStorage.setItem('t_control_logged_user', JSON.stringify(account));
-          onSuccess(account);
-        } else {
-          setError('No hay ninguna sesión de este usuario guardada localmente. Conéctate a internet para iniciar sesión.');
-          setLoading(false);
-        }
-        return;
-      }
+    setLoading(true);
 
+    // 1. LOGIN FLOW
+    if (activeTab === 'login') {
       try {
         const userProfile = await loginWithEmail(cleanEmail, password);
         
         // Cache account locally
-        const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== cleanEmail);
-        const updated = [...filtered, userProfile];
-        setRegisteredAccounts(updated);
-        localStorage.setItem('t_control_accounts', JSON.stringify(updated));
         localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
         
         // Update local tortilleria config if present
@@ -248,27 +213,25 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
 
         onSuccess(userProfile);
       } catch (err: any) {
-        console.error('Login error:', err);
-        const code = err?.code;
-        if (code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/wrong-password') {
-          setError('Correo o contraseña incorrectos. Si no tienes cuenta, usa "¿No tienes una cuenta? Registra tu tortillería aquí" abajo o entra con el botón Demo.');
-        } else if (code === 'auth/invalid-email') {
-          setError('El formato del correo electrónico es inválido.');
-        } else if (code === 'auth/too-many-requests') {
-          setError('Demasiados intentos fallidos. Por favor espera unos minutos o usa el botón Demo.');
-        } else if (code === 'auth/network-request-failed') {
-          setError('Error de conexión a internet. Verifica tu red e intenta de nuevo.');
-        } else {
-          setError(err?.message || 'Error al iniciar sesión. Comprueba tus datos o usa acceso Demo.');
-        }
+        console.error('Firebase Login error:', err);
+        setError(mapFirebaseAuthError(err, false));
       } finally {
         setLoading(false);
       }
     } 
-    // 3. Register path
+    // 2. REGISTRATION FLOW
     else {
-      if (!email || !nombre || !tortilleria || !password) {
-        setError('Por favor completa todos los campos para el registro.');
+      const cleanNombre = nombre.trim();
+      const cleanTortilleria = tortilleria.trim();
+
+      if (!cleanNombre) {
+        setError('Por favor ingresa tu nombre completo.');
+        setLoading(false);
+        return;
+      }
+
+      if (!cleanTortilleria) {
+        setError('Por favor ingresa el nombre de tu tortillería o empresa.');
         setLoading(false);
         return;
       }
@@ -279,23 +242,19 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         return;
       }
 
-      if (!isOnline) {
-        setError('Debes estar conectado a internet para registrar una cuenta.');
+      if (password !== confirmPassword) {
+        setError('Las contraseñas no coinciden. Por favor revísalas.');
         setLoading(false);
         return;
       }
 
       try {
-        const userProfile = await registerWithEmail(email, password, nombre, tortilleria);
+        const userProfile = await registerWithEmail(cleanEmail, password, cleanNombre, cleanTortilleria);
         
-        // Cache account locally
-        const filtered = registeredAccounts.filter(acc => acc.email.toLowerCase() !== email.toLowerCase().trim());
-        const updated = [...filtered, userProfile];
-        setRegisteredAccounts(updated);
-        localStorage.setItem('t_control_accounts', JSON.stringify(updated));
+        // Cache user session
         localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
         
-        // update config
+        // Update local tortilleria config
         try {
           const currentConfig = getConfig(userProfile.tenantId);
           if (currentConfig) {
@@ -306,269 +265,403 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
           console.warn(err);
         }
 
-        alert(`¡Registro exitoso!\n\nTu PIN de acceso rápido asignado es: ${userProfile.pin}\n\nÚsalo para iniciar sesión más rápido desde tu celular.`);
         onSuccess(userProfile);
       } catch (err: any) {
-        console.error(err);
-        if (err.code === 'auth/email-already-in-use') {
-          setError('Este correo ya está registrado en el sistema.');
-        } else {
-          setError(err.message || 'Error durante el registro. Intenta de nuevo.');
-        }
+        console.error('Firebase Registration error:', err);
+        setError(mapFirebaseAuthError(err, true));
       } finally {
         setLoading(false);
       }
     }
   };
 
+  // Password reset submit handler
+  const handlePasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError(null);
+    setResetSuccess(null);
+
+    const cleanEmail = resetEmail.trim().toLowerCase();
+    if (!cleanEmail || !isValidEmail(cleanEmail)) {
+      setResetError('Por favor ingresa un correo electrónico válido.');
+      return;
+    }
+
+    if (!isOnline) {
+      setResetError('Debes estar conectado a internet para restablecer tu contraseña.');
+      return;
+    }
+
+    setResetLoading(true);
+    try {
+      await resetPasswordWithEmail(cleanEmail);
+      setResetSuccess(`Se ha enviado un enlace de recuperación a ${cleanEmail}. Revisa tu bandeja de entrada o spam.`);
+    } catch (err: any) {
+      console.error('Password reset error:', err);
+      setResetError(mapFirebaseAuthError(err));
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 relative overflow-hidden font-sans select-none">
+    <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 sm:p-6 relative overflow-hidden font-sans select-none">
       
-      {/* Dynamic Ambient Background Glows */}
+      {/* Ambient Background Glows */}
       <div className="absolute -top-40 -left-40 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
       
-      {/* Floating subtle grid pattern */}
+      {/* Subtle grid pattern */}
       <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff02_1px,transparent_1px),linear-gradient(to_bottom,#ffffff02_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none" />
 
       {/* Main card panel */}
       <motion.div 
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: 'easeOut' }}
-        className="w-full max-w-md bg-slate-900/60 border border-slate-800 backdrop-blur-xl rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10"
+        transition={{ duration: 0.35, ease: 'easeOut' }}
+        className="w-full max-w-md bg-slate-900/90 border border-slate-800 backdrop-blur-xl rounded-3xl p-6 sm:p-8 shadow-2xl relative z-10"
       >
         {/* Brand logo header */}
-        <div className="flex flex-col items-center text-center mb-6 sm:mb-8">
-          <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-tr from-emerald-600 to-emerald-400 p-2.5 sm:p-3 rounded-2xl shadow-lg shadow-emerald-900/20 flex items-center justify-center mb-3">
-            <ShieldCheck className="w-8 h-8 sm:w-9 sm:h-9 text-white" />
+        <div className="flex flex-col items-center text-center mb-6">
+          <div className="w-14 h-14 bg-gradient-to-tr from-emerald-600 to-emerald-400 p-2.5 rounded-2xl shadow-lg shadow-emerald-900/30 flex items-center justify-center mb-3">
+            <ShieldCheck className="w-8 h-8 text-white" />
           </div>
           <div className="flex flex-col items-center">
-            <h2 className="text-lg sm:text-xl font-black tracking-tight text-white uppercase text-center leading-tight">
-              Sistema de Gestión
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white uppercase text-center leading-tight">
+              TControlPRO
+            </h1>
+            <h2 className="text-emerald-400 font-extrabold text-[11px] sm:text-xs uppercase tracking-widest mt-1">
+              Sistema de Gestión y Reparto
             </h2>
-            <h3 className="text-emerald-500 font-extrabold text-[10px] sm:text-xs uppercase tracking-widest mt-1">
-              de Reparto
-            </h3>
           </div>
-          <p className="text-[10px] sm:text-xs text-slate-400 mt-2">
-            {isLogin ? 'Acceso Seguro Corporativo' : 'Crea tu Cuenta Empresarial'}
+          <p className="text-xs text-slate-400 mt-2">
+            {activeTab === 'login' 
+              ? 'Ingresa tu correo y contraseña para acceder' 
+              : 'Registra tu tortillería y cuenta de administrador'
+            }
           </p>
         </div>
 
-        {/* Offline Status indicator inside auth card */}
-        <div className="mb-5">
+        {/* PROMINENT TABS: INICIAR SESIÓN vs CREAR CUENTA */}
+        <div className="grid grid-cols-2 p-1.5 bg-slate-950 rounded-2xl border border-slate-800 mb-6 gap-1 shadow-inner">
+          <button
+            type="button"
+            id="tab-iniciar-sesion"
+            onClick={() => { 
+              setActiveTab('login'); 
+              setError(null); 
+              setSuccessMessage(null);
+            }}
+            className={`py-3 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+              activeTab === 'login'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950/50'
+                : 'text-slate-400 hover:text-white hover:bg-slate-900/60'
+            }`}
+          >
+            <LogIn className="w-4 h-4" />
+            <span>Iniciar Sesión</span>
+          </button>
+
+          <button
+            type="button"
+            id="tab-crear-cuenta"
+            onClick={() => { 
+              setActiveTab('register'); 
+              setError(null); 
+              setSuccessMessage(null);
+            }}
+            className={`py-3 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
+              activeTab === 'register'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-950/50'
+                : 'text-slate-400 hover:text-white hover:bg-slate-900/60'
+            }`}
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Crear Cuenta</span>
+          </button>
+        </div>
+
+        {/* Online status indicator */}
+        <div className="mb-4">
           {isOnline ? (
-            <div className="flex items-center justify-center gap-1.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 py-2 px-3 rounded-xl text-xs font-semibold">
-              <Wifi className="w-4 h-4 shrink-0 animate-pulse" />
-              <span>Conexión Online Activa: Sincronización en la Nube</span>
+            <div className="flex items-center justify-center gap-1.5 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 py-1.5 px-3 rounded-xl text-[11px] font-semibold">
+              <Wifi className="w-3.5 h-3.5 shrink-0 animate-pulse" />
+              <span>Conexión segura a Firebase Auth & Cloud Firestore</span>
             </div>
           ) : (
-            <div className="flex items-center justify-center gap-1.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 py-2 px-3 rounded-xl text-xs font-semibold">
-              <WifiOff className="w-4 h-4 shrink-0" />
-              <span>Modo Offline: Iniciando sesión desde Memoria Local</span>
+            <div className="flex items-center justify-center gap-1.5 bg-rose-500/10 border border-rose-500/20 text-rose-400 py-1.5 px-3 rounded-xl text-[11px] font-semibold">
+              <WifiOff className="w-3.5 h-3.5 shrink-0" />
+              <span>Sin conexión: Se requiere internet para validar credenciales</span>
             </div>
           )}
         </div>
 
-        {/* Error notification block */}
+        {/* Notifications / Errors */}
         <AnimatePresence mode="wait">
           {error && (
             <motion.div 
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="mb-5 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3 flex items-start gap-2.5 text-rose-400 text-xs"
+              className="mb-4 bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5 text-rose-400 text-xs"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <div className="font-semibold">{error}</div>
+              <div className="font-semibold leading-relaxed">{error}</div>
+            </motion.div>
+          )}
+
+          {successMessage && (
+            <motion.div 
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 flex items-start gap-2.5 text-emerald-400 text-xs"
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="font-semibold leading-relaxed">{successMessage}</div>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Dynamic Login Tabs (Only if Logging In) */}
-        {isLogin && (
-          <div className="space-y-3 mb-6">
-            {/* PROMINENT 1-CLICK DEMO ACCESS BUTTON */}
-            <button
-              type="button"
-              onClick={handleQuickDemoLogin}
-              disabled={loading}
-              className="w-full bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-500 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white py-3 px-4 rounded-2xl text-xs font-black uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-950/60 hover:shadow-emerald-600/20 transition-all border border-emerald-400/30 group"
-            >
-              <Sparkles className="w-4 h-4 text-emerald-200 animate-pulse group-hover:rotate-12 transition-transform" />
-              <span>Entrar con Cuenta Demo (1 Clic)</span>
-              <ArrowRight className="w-4 h-4 text-emerald-200 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-
-            <div className="grid grid-cols-2 gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800">
-              <button
-                type="button"
-                onClick={() => { setUsePinLogin(false); setError(null); }}
-                className={`py-2 px-3 text-xs font-bold rounded-lg transition-all cursor-pointer ${!usePinLogin ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-400 hover:text-white'}`}
-              >
-                Contraseña
-              </button>
-              <button
-                type="button"
-                onClick={() => { setUsePinLogin(true); setError(null); }}
-                className={`py-2 px-3 text-xs font-bold rounded-lg transition-all cursor-pointer ${usePinLogin ? 'bg-slate-800 text-white shadow-xs' : 'text-slate-400 hover:text-white'}`}
-              >
-                PIN Rápido (1234)
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Form elements */}
+        {/* Main Authentication Form */}
         <form onSubmit={handleAuth} className="space-y-4">
           
-          <AnimatePresence mode="popLayout">
-            {/* REGISTER EXTRA FIELDS */}
-            {!isLogin && (
-              <motion.div
-                key="register-fields"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.2 }}
-                className="space-y-4 overflow-hidden"
-              >
-                {/* Full name */}
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Nombre Completo</label>
-                  <div className="relative">
-                    <User className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
-                    <input 
-                      type="text" 
-                      placeholder="Ej. Juan Carlos" 
-                      value={nombre}
-                      onChange={e => setNombre(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-medium"
-                      required
-                    />
-                  </div>
-                </div>
-
-                {/* Tortilleria Business Name */}
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Nombre de Tortillería</label>
-                  <div className="relative">
-                    <Building2 className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
-                    <input 
-                      type="text" 
-                      placeholder="Ej. Tortillería La Mexicana" 
-                      value={tortilleria}
-                      onChange={e => setTortilleria(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-medium"
-                      required
-                    />
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* standard Email login */}
-          {(!isLogin || !usePinLogin) && (
-            <div className="space-y-4">
-              {/* Email */}
+          {/* REGISTRATION FIELDS */}
+          {activeTab === 'register' && (
+            <div className="space-y-3.5">
+              {/* Nombre Completo */}
               <div className="space-y-1.5">
-                <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Correo Electrónico</label>
+                <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                  Nombre Completo
+                </label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
-                  <input 
-                    type="email" 
-                    placeholder="ejemplo@tcontrolpro.com" 
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-medium"
-                    required
-                  />
-                </div>
-              </div>
-
-              {/* Password */}
-              <div className="space-y-1.5">
-                <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">Contraseña</label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
-                  <input 
-                    type="password" 
-                    placeholder="••••••••" 
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-medium"
-                    required
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* PIN-based Login mode */}
-          {isLogin && usePinLogin && (
-            <div className="space-y-3 py-2">
-              <label className="block text-center text-xs font-bold tracking-wider text-slate-400 uppercase">Ingresa tu PIN de Acceso Rápido (4 dígitos)</label>
-              
-              <div className="flex justify-center">
-                <div className="relative w-48">
-                  <KeyRound className="absolute left-3 top-3.5 w-4 h-4 text-emerald-500" />
+                  <User className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
                   <input 
                     type="text" 
-                    pattern="[0-9]*" 
-                    maxLength={4} 
-                    placeholder="0000" 
-                    value={pin}
-                    onChange={e => {
-                      const val = e.target.value.replace(/[^0-9]/g, '');
-                      setPin(val);
-                    }}
-                    className="w-full text-center bg-slate-950 border border-slate-800 rounded-xl py-3 pl-10 pr-4 text-lg font-black tracking-[1em] text-emerald-400 placeholder-slate-700 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all"
+                    id="register-nombre"
+                    placeholder="Ej. Juan Carlos Pérez" 
+                    value={nombre}
+                    onChange={e => setNombre(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-medium"
                     required
                   />
                 </div>
               </div>
 
-              <div className="text-center text-[10px] text-slate-500 font-medium">
-                PIN de demostración pre-configurado: <strong className="text-slate-400">1234</strong>
+              {/* Nombre de Tortillería */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                  Nombre de tu Tortillería o Empresa
+                </label>
+                <div className="relative">
+                  <Building2 className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
+                  <input 
+                    type="text" 
+                    id="register-tortilleria"
+                    placeholder="Ej. Tortillería La Esperanza" 
+                    value={tortilleria}
+                    onChange={e => setTortilleria(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-all font-medium"
+                    required
+                  />
+                </div>
               </div>
             </div>
           )}
 
-          {/* Action button */}
+          {/* COMMON FIELD: EMAIL */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                Correo Electrónico
+              </label>
+              {emailTouched && email && isValidEmail(email) && (
+                <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Válido
+                </span>
+              )}
+            </div>
+            <div className="relative">
+              <Mail className={`absolute left-3 top-3.5 w-4 h-4 transition-colors ${
+                emailTouched && email && !isValidEmail(email) ? 'text-rose-500' : 'text-slate-500'
+              }`} />
+              <input 
+                type="email" 
+                id="auth-email"
+                autoComplete="email"
+                placeholder="tu-correo@ejemplo.com" 
+                value={email}
+                onChange={e => {
+                  setEmail(e.target.value);
+                  if (error) setError(null);
+                }}
+                onBlur={() => {
+                  setEmail(email.trim());
+                  setEmailTouched(true);
+                }}
+                className={`w-full bg-slate-950 border rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none transition-all font-medium ${
+                  emailTouched && email && !isValidEmail(email)
+                    ? 'border-rose-500/60 focus:border-rose-500 focus:ring-1 focus:ring-rose-500'
+                    : 'border-slate-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500'
+                }`}
+                required
+              />
+            </div>
+            {emailTouched && email && !isValidEmail(email) && (
+              <p className="text-[11px] text-rose-400 flex items-center gap-1 mt-1 font-medium">
+                <AlertCircle className="w-3 h-3 shrink-0" />
+                Ingresa un formato de correo válido (ej. nombre@ejemplo.com)
+              </p>
+            )}
+          </div>
+
+          {/* COMMON FIELD: PASSWORD */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                Contraseña
+              </label>
+              {activeTab === 'login' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetEmail(email.trim());
+                    setShowResetModal(true);
+                    setResetError(null);
+                    setResetSuccess(null);
+                  }}
+                  className="text-[11px] text-emerald-400 hover:text-emerald-300 font-semibold cursor-pointer transition-colors"
+                >
+                  ¿Olvidaste tu contraseña?
+                </button>
+              ) : (
+                <span className="text-[10px] text-slate-500">Mín. 6 caracteres</span>
+              )}
+            </div>
+            <div className="relative">
+              <Lock className={`absolute left-3 top-3.5 w-4 h-4 transition-colors ${
+                passwordTouched && password && password.length < 6 ? 'text-rose-500' : 'text-slate-500'
+              }`} />
+              <input 
+                type={showPassword ? 'text' : 'password'}
+                id="auth-password"
+                autoComplete={activeTab === 'login' ? 'current-password' : 'new-password'}
+                placeholder="••••••••" 
+                value={password}
+                onChange={e => {
+                  setPassword(e.target.value);
+                  if (error) setError(null);
+                }}
+                onBlur={() => setPasswordTouched(true)}
+                className={`w-full bg-slate-950 border rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-slate-600 focus:outline-none transition-all font-medium ${
+                  passwordTouched && password && password.length < 6 && activeTab === 'register'
+                    ? 'border-rose-500/60 focus:border-rose-500 focus:ring-1 focus:ring-rose-500'
+                    : 'border-slate-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500'
+                }`}
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3 top-3 text-slate-500 hover:text-slate-300 cursor-pointer p-0.5"
+                title={showPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            {passwordTouched && password && password.length < 6 && activeTab === 'register' && (
+              <p className="text-[11px] text-rose-400 flex items-center gap-1 mt-1 font-medium">
+                <AlertCircle className="w-3 h-3 shrink-0" />
+                La contraseña debe contener al menos 6 caracteres
+              </p>
+            )}
+          </div>
+
+          {/* REGISTRATION FIELD: CONFIRM PASSWORD */}
+          {activeTab === 'register' && (
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                Confirmar Contraseña
+              </label>
+              <div className="relative">
+                <Lock className={`absolute left-3 top-3.5 w-4 h-4 transition-colors ${
+                  confirmPasswordTouched && confirmPassword && confirmPassword !== password ? 'text-rose-500' : 'text-slate-500'
+                }`} />
+                <input 
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  id="register-confirm-password"
+                  autoComplete="new-password"
+                  placeholder="••••••••" 
+                  value={confirmPassword}
+                  onChange={e => {
+                    setConfirmPassword(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  onBlur={() => setConfirmPasswordTouched(true)}
+                  className={`w-full bg-slate-950 border rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-slate-600 focus:outline-none transition-all font-medium ${
+                    confirmPasswordTouched && confirmPassword && confirmPassword !== password
+                      ? 'border-rose-500/60 focus:border-rose-500 focus:ring-1 focus:ring-rose-500'
+                      : 'border-slate-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500'
+                  }`}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  className="absolute right-3 top-3 text-slate-500 hover:text-slate-300 cursor-pointer p-0.5"
+                  title={showConfirmPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                >
+                  {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {confirmPasswordTouched && confirmPassword && confirmPassword !== password && (
+                <p className="text-[11px] text-rose-400 flex items-center gap-1 mt-1 font-medium">
+                  <AlertCircle className="w-3 h-3 shrink-0" />
+                  Las contraseñas no coinciden
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Submit Action Button */}
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white py-3.5 px-4 rounded-xl text-sm font-extrabold tracking-wide flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-950/40 hover:shadow-emerald-600/10 transition-all disabled:opacity-50 mt-6"
+            id={activeTab === 'register' ? 'btn-crear-cuenta' : 'btn-iniciar-sesion'}
+            className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white py-3.5 px-4 rounded-xl text-sm font-extrabold tracking-wide flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-950/40 hover:shadow-emerald-600/10 transition-all disabled:opacity-50 mt-4"
           >
             {loading ? (
               <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
             ) : (
               <>
-                <span>{isLogin ? 'Iniciar Sesión Corporativa' : 'Confirmar Registro e Iniciar'}</span>
+                <span>
+                  {activeTab === 'register' 
+                    ? 'Crear Cuenta y Registrar Tortillería' 
+                    : 'Iniciar Sesión con Correo'
+                  }
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
           </button>
         </form>
 
-        {/* Subtle Divider */}
+        {/* Divider */}
         <div className="relative flex py-4 items-center">
           <div className="grow border-t border-slate-800"></div>
           <span className="shrink mx-3 text-[10px] font-bold text-slate-500 uppercase tracking-widest">o</span>
           <div className="grow border-t border-slate-800"></div>
         </div>
 
-        {/* Google Authentication Container */}
-        <div className="w-full flex flex-col items-center justify-center gap-2 mb-2">
-          {/* Google Sign-In / Register Button */}
+        {/* Google Authentication */}
+        <div className="w-full flex flex-col items-center justify-center gap-2">
           <button
             id="google-login-button"
             type="button"
             onClick={handleGoogleLogin}
             disabled={loading}
-            className="inline-flex items-center justify-center gap-2.5 bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-700 hover:text-slate-900 border border-slate-300/90 px-4 py-2 rounded-xl text-sm font-medium cursor-pointer transition-all shadow-xs hover:shadow-sm disabled:opacity-50 select-none"
+            className="w-full inline-flex items-center justify-center gap-2.5 bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-800 border border-slate-300 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-all shadow-xs hover:shadow-sm disabled:opacity-50 select-none"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
               <path
@@ -590,104 +683,166 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
             </svg>
             <span>Continuar con Google</span>
           </button>
-
-          {/* Informative helper text for Google Sign-in */}
-          <div className="flex items-center justify-center gap-1.5 px-2 text-center mt-0.5">
-            <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-            <p className="text-[10px] text-slate-500 leading-tight">
-              Acceso rápido con sincronización automática
-            </p>
-          </div>
         </div>
 
-        {/* Auth Toggle footer */}
-        <div className="mt-5 pt-4 border-t border-slate-800/80 text-center">
-          <button
-            type="button"
-            onClick={() => {
-              setIsLogin(!isLogin);
-              setError(null);
-            }}
-            className="text-xs text-slate-400 hover:text-emerald-400 transition-colors font-semibold cursor-pointer"
-          >
-            {isLogin 
-              ? '¿No tienes una cuenta? Registra tu tortillería aquí' 
-              : '¿Ya estás registrado? Inicia sesión'
-            }
-          </button>
-        </div>
-
-        {/* Sharing / Installation bar for staff and drivers */}
-        <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-2">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-400 font-medium flex items-center gap-1.5">
-              <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Para Celulares de Repartidores:</span>
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {onOpenShareModal && (
-              <button
-                type="button"
-                onClick={onOpenShareModal}
-                className="flex-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/20 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>Ver URL y Código QR</span>
-              </button>
-            )}
-
-            {onOpenInstallModal && (
-              <button
-                type="button"
-                onClick={onOpenInstallModal}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>Instalar App</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Demo instructions */}
-        {isLogin && (
-          <div 
-            onClick={() => {
-              setEmail('admin@tcontrolpro.com');
-              setPassword('admin123');
-              setPin('1234');
-              setError(null);
-            }}
-            className="mt-4 p-3.5 bg-slate-950/80 hover:bg-slate-900/90 rounded-2xl border border-emerald-500/30 hover:border-emerald-500/60 text-[11px] text-slate-400 font-medium flex items-start justify-between gap-3 cursor-pointer transition-all shadow-md group"
-            title="Haz clic aquí para autocompletar estas credenciales demo"
-          >
-            <div className="flex items-start gap-2.5">
-              <HelpCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5 group-hover:scale-110 transition-transform" />
-              <div>
-                <p className="font-bold text-white mb-1 flex items-center gap-2">
-                  <span>Credenciales Demo (Administrador)</span>
-                  <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded font-semibold">Toca para autocompletar</span>
-                </p>
-                <ul className="space-y-0.5 text-slate-300 font-mono text-[10px]">
-                  <li>Correo: <span className="text-emerald-400 font-bold">admin@tcontrolpro.com</span></li>
-                  <li>Contraseña: <span className="text-emerald-400 font-bold">admin123</span></li>
-                  <li>PIN rápido: <span className="text-emerald-400 font-bold">1234</span></li>
-                </ul>
-              </div>
-            </div>
+        {/* Footer switch prompt */}
+        <div className="mt-5 pt-4 border-t border-slate-800 text-center">
+          {activeTab === 'login' ? (
             <button
               type="button"
-              onClick={handleQuickDemoLogin}
-              className="shrink-0 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold px-2.5 py-1.5 rounded-xl mt-1 transition-all flex items-center gap-1 cursor-pointer active:scale-95"
+              onClick={() => {
+                setActiveTab('register');
+                setError(null);
+                setSuccessMessage(null);
+              }}
+              className="text-xs text-slate-400 hover:text-emerald-400 transition-colors font-medium cursor-pointer"
             >
-              <span>Entrar</span>
-              <ArrowRight className="w-3 h-3" />
+              ¿No tienes una cuenta aún? <strong className="text-emerald-400 font-bold underline ml-1">Regístrate y crea tu tortillería aquí</strong>
             </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('login');
+                setError(null);
+                setSuccessMessage(null);
+              }}
+              className="text-xs text-slate-400 hover:text-emerald-400 transition-colors font-medium cursor-pointer"
+            >
+              ¿Ya tienes una cuenta registrada? <strong className="text-emerald-400 font-bold underline ml-1">Inicia sesión con tu correo aquí</strong>
+            </button>
+          )}
+        </div>
+
+        {/* Sharing / Installation bar for field staff */}
+        {(onOpenShareModal || onOpenInstallModal) && (
+          <div className="mt-5 pt-4 border-t border-slate-800 space-y-2">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-slate-400 font-medium flex items-center gap-1.5">
+                <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Acceso móvil para repartidores:</span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {onOpenShareModal && (
+                <button
+                  type="button"
+                  onClick={onOpenShareModal}
+                  className="flex-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/20 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Código QR</span>
+                </button>
+              )}
+
+              {onOpenInstallModal && (
+                <button
+                  type="button"
+                  onClick={onOpenInstallModal}
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Instalar App</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
       </motion.div>
+
+      {/* Password Reset Modal */}
+      <AnimatePresence>
+        {showResetModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-sm w-full shadow-2xl relative"
+            >
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+                  <HelpCircle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Recuperar Contraseña</h3>
+                  <p className="text-xs text-slate-400">Te enviaremos un correo para restablecerla</p>
+                </div>
+              </div>
+
+              {resetError && (
+                <div className="mb-4 bg-rose-500/10 border border-rose-500/20 rounded-xl p-3 text-rose-400 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{resetError}</span>
+                </div>
+              )}
+
+              {resetSuccess && (
+                <div className="mb-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3 text-emerald-400 text-xs flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{resetSuccess}</span>
+                </div>
+              )}
+
+              {!resetSuccess ? (
+                <form onSubmit={handlePasswordReset} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+                      Correo Registrado
+                    </label>
+                    <div className="relative">
+                      <Mail className="absolute left-3 top-3.5 w-4 h-4 text-slate-500" />
+                      <input 
+                        type="email" 
+                        placeholder="tu-correo@ejemplo.com"
+                        value={resetEmail}
+                        onChange={e => setResetEmail(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-medium"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowResetModal(false)}
+                      className="px-4 py-2 text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={resetLoading}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {resetLoading ? (
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      ) : (
+                        <>
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Enviar Enlace</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="pt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowResetModal(false)}
+                    className="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

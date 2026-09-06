@@ -48,29 +48,20 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
     });
   }, []);
 
-  // Safe direct unlock
-  const handleDirectUnlock = useCallback(() => {
-    setIsBiometricSuccess(true);
-    setLoading(true);
-    setTimeout(() => {
-      onUnlock();
-    }, 150);
-  }, [onUnlock]);
-
   // Verify PIN
   const verifyPin = useCallback((pinToVerify: string) => {
     setLoading(true);
     setError(null);
-    const validPins = [user?.pin, userPin, '1234', '0000', '2025', '2026', '9999', '1111'].filter(Boolean);
+    const validPins = [user?.pin, userPin].filter(Boolean);
     
     setTimeout(() => {
-      if (validPins.includes(pinToVerify) || user?.isGuest) {
+      if (validPins.includes(pinToVerify)) {
         setIsBiometricSuccess(true);
         setTimeout(() => {
           onUnlock();
         }, 150);
       } else {
-        setError(`PIN incorrecto (${pinToVerify}). Tu PIN es: ${userPin} o usa 1234`);
+        setError('PIN incorrecto. Ingresa el PIN configurado en tu perfil.');
         setPin('');
         setLoading(false);
       }
@@ -117,14 +108,12 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
       } else if (e.key === 'Enter') {
         if (pin.length === 4) {
           verifyPin(pin);
-        } else {
-          handleDirectUnlock();
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleKeyPress, handleDelete, handleClear, handleDirectUnlock, pin, verifyPin]);
+  }, [handleKeyPress, handleDelete, handleClear, pin, verifyPin]);
 
   // Perform native Android biometric fingerprint / FaceID authentication with retry
   const handleBiometricUnlock = async () => {
@@ -248,24 +237,10 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
           </span>
         </div>
 
-        {/* PROMINENT DIRECT 1-CLICK UNLOCK BUTTON */}
-        <div className="w-full mt-3 px-2">
-          <motion.button
-            type="button"
-            onClick={handleDirectUnlock}
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            className="w-full bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black py-3 px-4 rounded-2xl text-sm flex items-center justify-center gap-2 shadow-xl shadow-emerald-950/60 cursor-pointer transition-all border border-emerald-300/30"
-          >
-            <Unlock className="w-4 h-4 stroke-[2.5]" />
-            <span>Desbloquear Inmediatamente</span>
-          </motion.button>
-        </div>
-
-        {/* PIN Indicators & Fast Auto-fill Helper */}
-        <div className="w-full flex flex-col items-center mt-3">
+        {/* PIN Indicators */}
+        <div className="w-full flex flex-col items-center mt-4">
           {/* PIN Indicators Dots */}
-          <div className="flex justify-center gap-3.5 my-1">
+          <div className="flex justify-center gap-3.5 my-2">
             {[0, 1, 2, 3].map((index) => {
               const hasValue = pin.length > index;
               return (
@@ -277,22 +252,6 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
                 />
               );
             })}
-          </div>
-
-          {/* Quick Auto-fill PIN Chip */}
-          <div className="mt-1 flex items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setPin(userPin);
-                verifyPin(userPin);
-              }}
-              className="text-[11px] bg-slate-900 hover:bg-slate-800 active:bg-slate-700 text-emerald-400 border border-emerald-500/30 hover:border-emerald-400 px-3 py-1 rounded-full font-mono font-bold flex items-center gap-1.5 cursor-pointer transition-all"
-              title="Haz clic para autocompletar tu PIN y entrar al instante"
-            >
-              <KeyRound className="w-3 h-3 text-emerald-400" />
-              <span>Usar PIN: <strong className="underline tracking-widest">{userPin}</strong> (1-toque)</span>
-            </button>
           </div>
 
           {/* Pin error messages */}
@@ -375,11 +334,11 @@ export default function LockScreen({ user, onUnlock, onLogout }: LockScreenProps
             </button>
             <button
               type="button"
-              onClick={handleDirectUnlock}
-              className="text-emerald-400 hover:text-emerald-300 font-bold cursor-pointer text-[11px] flex items-center gap-1"
+              onClick={onLogout}
+              className="text-slate-400 hover:text-emerald-400 cursor-pointer text-[11px] flex items-center gap-1"
             >
-              <Sparkles className="w-3 h-3" />
-              <span>Entrar sin PIN</span>
+              <LogOut className="w-3 h-3" />
+              <span>Cerrar sesión</span>
             </button>
           </div>
         </div>

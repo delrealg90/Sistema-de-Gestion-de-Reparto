@@ -3,11 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { initializeApp } from 'firebase/app';
+import 'firebase/app';
+import 'firebase/auth';
+import 'firebase/firestore';
+
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import { 
   getAuth, 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
+  sendPasswordResetEmail,
   signOut, 
   GoogleAuthProvider, 
   signInWithPopup,
@@ -18,9 +23,7 @@ import {
   User as FirebaseUser
 } from 'firebase/auth';
 import { 
-  initializeFirestore, 
-  persistentLocalCache, 
-  persistentMultipleTabManager,
+  getFirestore,
   collection,
   doc,
   getDoc,
@@ -34,18 +37,10 @@ import {
 } from 'firebase/firestore';
 import { Tienda, RepartoDia, ConfigGeneral, UserAccount, Tenant, POSVentaDirecta, SyncOperation } from '../types';
 import { getScopedKey, getSyncQueue, updateSyncOperation } from '../utils/storage';
+import firebaseConfig from '../../firebase-applet-config.json';
 
-const firebaseConfig = {
-  apiKey: "AIzaSyA6bBWBxariNMernRU4jXNOhLfbponQR84",
-  authDomain: "gen-lang-client-0965608775.firebaseapp.com",
-  projectId: "gen-lang-client-0965608775",
-  storageBucket: "gen-lang-client-0965608775.firebasestorage.app",
-  messagingSenderId: "166875002646",
-  appId: "1:166875002646:web:d1b20a4cef57b367e94237"
-};
-
-// Initialize Firebase App
-const app = initializeApp(firebaseConfig);
+// Initialize Firebase App safely
+const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 
 // Initialize Firebase Auth lazily to avoid "Component auth has not been registered yet" errors on load
 let authInstance: ReturnType<typeof getAuth> | null = null;
@@ -69,14 +64,19 @@ export const auth = new Proxy({} as any, {
   }
 });
 
-// Initialize Firestore with robust local persistent cache
-const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({
-    tabManager: persistentMultipleTabManager()
-  })
-}, "ai-studio-sistemadegestind-780fc226-23ea-49be-b859-bb34c8cc8c0a");
+// Initialize Firestore with explicit database ID as required by Firebase setup
+let dbInstance: ReturnType<typeof getFirestore> | null = null;
 
-export { db };
+export function getFirebaseDb(): ReturnType<typeof getFirestore> {
+  if (!dbInstance) {
+    dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+  return dbInstance;
+}
+
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+export { dbInstance };
 
 export enum OperationType {
   CREATE = 'create',
@@ -943,55 +943,6 @@ export async function registerWithEmail(email: string, password: string, nombre:
 export async function loginWithEmail(email: string, password: string): Promise<UserAccount> {
   const cleanEmail = email.trim().toLowerCase();
 
-  // Demo Administrator credentials interceptor for seamless access
-  if (cleanEmail === 'admin@tcontrolpro.com' && password === 'admin123') {
-    const activeAuth = getFirebaseAuth();
-    try {
-      const userCredential = await signInWithEmailAndPassword(activeAuth, cleanEmail, password);
-      let profile = await getUserProfile(userCredential.user.uid);
-      if (!profile) {
-        profile = {
-          uid: userCredential.user.uid,
-          tenantId: 'tenant_demo_pro',
-          email: cleanEmail,
-          nombre: 'Administrador Demo',
-          role: 'administrador',
-          status: 'activo',
-          tortilleria: 'Tortillería La Central',
-          pin: '1234',
-          photoURL: '',
-          authProvider: 'password',
-          lastLoginAt: new Date().toISOString(),
-          createdAt: new Date().toISOString()
-        };
-        await setDoc(doc(db, 'usuarios', userCredential.user.uid), profile).catch(console.warn);
-      }
-      return profile;
-    } catch (e: any) {
-      // If user does not exist in Firebase Auth yet, try to register it once
-      try {
-        return await registerWithEmail('admin@tcontrolpro.com', 'admin123', 'Administrador Demo', 'Tortillería La Central');
-      } catch (regErr) {
-        console.warn("Could not register demo account in Firebase Auth, falling back to local demo profile:", regErr);
-        const demoProfile: UserAccount = {
-          uid: 'demo_admin_default',
-          tenantId: 'tenant_demo_pro',
-          email: 'admin@tcontrolpro.com',
-          nombre: 'Administrador Demo',
-          role: 'administrador',
-          status: 'activo',
-          tortilleria: 'Tortillería La Central',
-          pin: '1234',
-          photoURL: '',
-          authProvider: 'password',
-          lastLoginAt: new Date().toISOString(),
-          createdAt: new Date().toISOString()
-        };
-        return demoProfile;
-      }
-    }
-  }
-
   try {
     const activeAuth = getFirebaseAuth();
     const userCredential = await signInWithEmailAndPassword(activeAuth, cleanEmail, password);
@@ -1036,6 +987,15 @@ export async function loginWithEmail(email: string, password: string): Promise<U
     console.error("Error in loginWithEmail:", error);
     throw error;
   }
+}
+
+/**
+ * Send password reset email via Firebase Auth
+ */
+export async function resetPasswordWithEmail(email: string): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  const activeAuth = getFirebaseAuth();
+  await sendPasswordResetEmail(activeAuth, cleanEmail);
 }
 
 /**

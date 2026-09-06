@@ -43,7 +43,7 @@ export function SuperAdminView({ currentUser, onClose, isModal = false }: SuperA
     } catch (err: any) {
       console.error("Error loading SuperAdmin stats:", err);
       if (err?.code === 'permission-denied' || err?.message?.includes('Missing or insufficient permissions')) {
-        setError('Acceso restringido: Se requieren permisos de SuperAdmin vinculados a delrealg90@gmail.com. Si estás en una sesión demo, inicia sesión con tu cuenta de Google.');
+        setError('Acceso restringido: Se requieren permisos de SuperAdmin vinculados a delrealg90@gmail.com. Inicia sesión con esta cuenta para ver las métricas globales.');
       } else {
         setError(err?.message || 'No se pudieron obtener las estadísticas de Firestore.');
       }

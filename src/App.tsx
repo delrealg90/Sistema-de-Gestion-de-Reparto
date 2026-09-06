@@ -146,7 +146,7 @@ export default function App() {
     if (updatedUser) {
       const sanitizedUser: UserAccount = {
         ...updatedUser,
-        tenantId: updatedUser.tenantId || 'tenant_demo_pro',
+        tenantId: updatedUser.tenantId || 'tenant_default',
         status: updatedUser.status || 'activo'
       };
       userRef.current = sanitizedUser;
@@ -511,12 +511,6 @@ export default function App() {
         }
 
         // Case B: Active local user already exists
-        const isDemoLocalUser = activeLocalUser.email === 'admin@tcontrolpro.com' || activeLocalUser.uid === 'admin_demo_default';
-        if (isDemoLocalUser) {
-          // Do NOT let a background Google session stomp over the active Demo Admin
-          return;
-        }
-
         const isSameAccount = activeLocalUser.uid === firebaseUser.uid || 
           (activeLocalUser.email && firebaseUser.email && activeLocalUser.email.toLowerCase() === firebaseUser.email.toLowerCase());
 
@@ -534,7 +528,7 @@ export default function App() {
               const merged: UserAccount = {
                 ...activeLocalUser,
                 ...freshProfile,
-                tenantId: freshProfile.tenantId || activeLocalUser.tenantId || 'tenant_demo_pro',
+                tenantId: freshProfile.tenantId || activeLocalUser.tenantId || 'tenant_default',
                 photoURL: freshProfile.photoURL || firebaseUser.photoURL || activeLocalUser.photoURL
               };
               persistUserSession(merged);

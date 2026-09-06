@@ -463,8 +463,8 @@ export default function SettingsPanel({
   };
 
   const handleVerifyFallbackPin = () => {
-    const validPins = [user?.pin, '1234', '0000', '2025', '2026'].filter(Boolean);
-    if (validPins.includes(fallbackPinInput) || user?.isGuest) {
+    const validPins = [user?.pin].filter(Boolean);
+    if (validPins.includes(fallbackPinInput)) {
       setShowPinModal(false);
       if (pendingBiometricAction === 'toggle') {
         setBiometricEnabled(true);
