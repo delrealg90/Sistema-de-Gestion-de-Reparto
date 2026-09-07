@@ -430,42 +430,54 @@ export default function App() {
   // Initialize and load everything from storage on mount
   useEffect(() => {
     const activeTenantId = user?.tenantId;
-    initializeStorage(activeTenantId);
-    
-    // 1. Load from localStorage immediately
-    setConfig(getConfig(activeTenantId));
-    setTiendas(getTiendas(activeTenantId));
-    const loadedRepartos = getRepartos(activeTenantId);
-    setRepartos(loadedRepartos);
+    try {
+      initializeStorage(activeTenantId);
 
-    const keyPos = getScopedKey('t_control_pos_sales', activeTenantId);
-    setPosSales(JSON.parse(localStorage.getItem(keyPos) || '[]'));
+      // 1. Load from localStorage immediately
+      const savedConfig = getConfig(activeTenantId);
+      if (savedConfig) {
+        setConfig(savedConfig);
+      }
 
-    const keyProd = getScopedKey('t_control_produccion_log', activeTenantId);
-    setProduccionLogs(JSON.parse(localStorage.getItem(keyProd) || '[]'));
+      const loadedTiendas = getTiendas(activeTenantId);
+      setTiendas(loadedTiendas || []);
 
-    const keyComp = getScopedKey('t_control_compras', activeTenantId);
-    setCompras(JSON.parse(localStorage.getItem(keyComp) || '[]'));
+      const loadedRepartos = getRepartos(activeTenantId);
+      setRepartos(loadedRepartos || []);
 
-    // Check for active reparto
-    const activeId = getRepartoActualId(activeTenantId);
-    if (activeId) {
-      const active = loadedRepartos.find(r => r.id === activeId);
-      if (active && !active.completado) setRepartoActual(active);
+      const keyPos = getScopedKey('t_control_pos_sales', activeTenantId);
+      setPosSales(JSON.parse(localStorage.getItem(keyPos) || '[]'));
+
+      const keyProd = getScopedKey('t_control_produccion_log', activeTenantId);
+      setProduccionLogs(JSON.parse(localStorage.getItem(keyProd) || '[]'));
+
+      const keyComp = getScopedKey('t_control_compras', activeTenantId);
+      setCompras(JSON.parse(localStorage.getItem(keyComp) || '[]'));
+
+      // Check for active reparto
+      const activeId = getRepartoActualId(activeTenantId);
+      if (activeId && loadedRepartos) {
+        const active = loadedRepartos.find(r => r.id === activeId);
+        if (active && !active.completado) setRepartoActual(active);
+      }
+    } catch (e) {
+      console.error('Error durante la inicialización de datos locales:', e);
     }
   }, [user?.tenantId]);
 
   // Robust Session State Synchronization (Firebase Auth <-> Local Session & Multi-tab)
   useEffect(() => {
     // 1. Process any pending OAuth redirect result safely
-    checkAuthRedirectResult().then((redirectUser) => {
-      if (redirectUser) {
-        persistUserSession(redirectUser);
-        setIsLocked(false);
-      }
-    }).catch((err) => {
-      console.warn('OAuth redirect check warning:', err);
-    });
+    if (!Capacitor.isNativePlatform()) {
+      checkAuthRedirectResult().then((redirectUser) => {
+        if (redirectUser) {
+          persistUserSession(redirectUser);
+          setIsLocked(false);
+        }
+      }).catch((err) => {
+        console.warn('OAuth redirect check warning:', err);
+      });
+    }
 
     // 2. Real-time Firebase Auth listener with conflict prevention
     const unsubscribe = onAuthUserChanged(async (firebaseUser) => {

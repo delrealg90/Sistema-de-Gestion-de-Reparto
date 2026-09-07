@@ -16,13 +16,17 @@ import {
   signOut, 
   GoogleAuthProvider, 
   signInWithPopup,
+  signInWithRedirect,
   reauthenticateWithPopup,
   getRedirectResult,
   onAuthStateChanged,
   getIdToken,
+  signInWithCredential,
   User as FirebaseUser
 } from 'firebase/auth';
-import { 
+import { Capacitor } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import {
   getFirestore,
   collection,
   doc,
@@ -1001,16 +1005,56 @@ export async function resetPasswordWithEmail(email: string): Promise<void> {
 /**
  * Sign in or sign up with Google Sign-In (SaaS Multi-tenant flow)
  */
-export async function loginWithGoogle(): Promise<UserAccount> {
+export async function loginWithGoogle(): Promise<UserAccount | void> {
   try {
     const authInstance = getFirebaseAuth();
+
+    // Platform-aware login strategy:
+    // Native (Android/iOS) -> Native plugin flow
+    // Web -> Popup flow
+    if (Capacitor.isNativePlatform()) {
+      console.log('Iniciando Google Auth Nativo...');
+      const result = await FirebaseAuthentication.signInWithGoogle();
+
+      if (!result.credential?.idToken) {
+        throw new Error("No se recibió el token de Google.");
+      }
+
+      const credential = GoogleAuthProvider.credential(result.credential.idToken);
+      const userCredential = await signInWithCredential(authInstance, credential);
+      const user = userCredential.user;
+
+      let profile = await getUserProfile(user.uid);
+      if (!profile) {
+        const tenantId = await createTenant('Mi Negocio', user.uid);
+        profile = {
+          uid: user.uid,
+          tenantId,
+          email: user.email || '',
+          nombre: user.displayName || 'Usuario Google',
+          role: 'administrador',
+          status: 'activo',
+          tortilleria: 'Mi Negocio',
+          pin: Math.floor(1000 + Math.random() * 9000).toString(),
+          photoURL: user.photoURL || '',
+          authProvider: 'google.com',
+          lastLoginAt: new Date().toISOString(),
+          createdAt: new Date().toISOString(),
+        };
+        await setDoc(doc(db, 'usuarios', user.uid), profile);
+      }
+      return profile;
+    }
+
     const provider = new GoogleAuthProvider();
     provider.addScope('email');
     provider.addScope('profile');
     provider.setCustomParameters({ prompt: 'select_account' });
-    
+
     const userCredential = await signInWithPopup(authInstance, provider);
     const user = userCredential.user;
+
+    // ... resto de la lógica web igual
 
     // Check if user profile exists
     let profile = await getUserProfile(user.uid);

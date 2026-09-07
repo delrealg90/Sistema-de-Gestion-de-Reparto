@@ -144,10 +144,14 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
     try {
       const userProfile = await loginWithGoogle();
 
-      // Cache account in local store
-      localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
-      
-      onSuccess(userProfile);
+      if (userProfile) {
+        // Cache account in local store
+        localStorage.setItem('t_control_logged_user', JSON.stringify(userProfile));
+        onSuccess(userProfile);
+      } else {
+        // In redirect flow, the page will navigate away
+        console.log('Redirecting for Google Auth...');
+      }
     } catch (err: any) {
       console.warn("Google login error:", err);
       const errorCode = err?.code || '';
@@ -238,10 +242,12 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
         console.error('Firebase Login error:', err);
         const errorCode = err?.code || '';
         setError(mapFirebaseAuthError(err, false));
-        if (errorCode === 'auth/operation-not-allowed' || err?.message?.includes('operation-not-allowed')) {
-          setErrorHelpType('operation-not-allowed');
-        } else if (errorCode === 'auth/unauthorized-domain' || err?.message?.includes('unauthorized domain')) {
+        if (errorCode === 'auth/unauthorized-domain' || err?.message?.includes('unauthorized domain')) {
           setErrorHelpType('unauthorized-domain');
+        } else if (errorCode === 'auth/operation-not-allowed' || err?.message?.includes('operation-not-allowed')) {
+          setErrorHelpType('operation-not-allowed');
+        } else if (errorCode === 'auth/invalid-api-key' || err?.message?.includes('invalid-api-key')) {
+          setErrorHelpType('api-key-not-valid');
         } else {
           setErrorHelpType(null);
         }
@@ -304,6 +310,8 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
           setErrorHelpType('operation-not-allowed');
         } else if (errorCode === 'auth/unauthorized-domain' || err?.message?.includes('unauthorized domain')) {
           setErrorHelpType('unauthorized-domain');
+        } else if (errorCode === 'auth/invalid-api-key' || err?.message?.includes('invalid-api-key')) {
+          setErrorHelpType('api-key-not-valid');
         } else {
           setErrorHelpType(null);
         }
@@ -525,6 +533,38 @@ export default function AuthScreen({ onSuccess, isOnline, onOpenShareModal, onOp
                     className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md shadow-amber-950/30 transition-all cursor-pointer"
                   >
                     <span>Abrir Métodos de Acceso en Firebase Console</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              )}
+
+              {errorHelpType === 'api-key-not-valid' && (
+                <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-4 text-xs text-slate-300 space-y-3">
+                  <div className="flex items-center gap-2 text-rose-400 font-bold">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>La API Key configurada no es válida</span>
+                  </div>
+                  <p className="text-slate-300 leading-relaxed">
+                    Esto ocurre si eliminaste proyectos de Firebase y la llave actual quedó huérfana. Necesitas obtener la nueva llave del proyecto activo.
+                  </p>
+
+                  <div className="bg-slate-950/40 rounded-xl p-3 space-y-1.5 text-[11px] text-slate-400 leading-relaxed">
+                    <p className="font-semibold text-slate-300">Cómo obtener la llave correcta:</p>
+                    <ol className="list-decimal list-inside space-y-1">
+                      <li>Haz clic abajo para abrir <b>Configuración del proyecto</b>.</li>
+                      <li>En la pestaña <b>General</b>, busca la sección "Tus apps".</li>
+                      <li>Copia el valor de <b>Clave de API web</b>.</li>
+                      <li>Pégalo en el archivo <code className="text-emerald-300">firebase-applet-config.json</code> en el código.</li>
+                    </ol>
+                  </div>
+
+                  <a
+                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/settings/general`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-2 w-full py-2.5 px-3 rounded-xl bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs shadow-md shadow-rose-950/30 transition-all cursor-pointer"
+                  >
+                    <span>Ir a Configuración del Proyecto</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>

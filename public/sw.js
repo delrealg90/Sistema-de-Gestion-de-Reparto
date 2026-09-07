@@ -3,8 +3,8 @@
  * TControlPRO
  */
 
-const CACHE_NAME = 'gestion-reparto-v4-resilient';
-const RUNTIME_CACHE = 'gestion-reparto-runtime-v4';
+const CACHE_NAME = 'gestion-reparto-v5-resilient';
+const RUNTIME_CACHE = 'gestion-reparto-runtime-v5';
 
 // Activos estáticos indispensables para el arranque inmediato (App Shell)
 const PRECACHE_ASSETS = [

@@ -3,8 +3,8 @@
  * TControlPRO
  */
 
-const CACHE_NAME = 'gestion-reparto-v3-resilient';
-const RUNTIME_CACHE = 'gestion-reparto-runtime-v3';
+const CACHE_NAME = 'gestion-reparto-v5-resilient';
+const RUNTIME_CACHE = 'gestion-reparto-runtime-v5';
 
 // Activos estáticos indispensables para el arranque inmediato (App Shell)
 const PRECACHE_ASSETS = [
@@ -75,6 +75,13 @@ self.addEventListener('fetch', (event) => {
   // EXCLUSIONES CRÍTICAS: No interceptar Firebase Firestore, Auth, ni APIs externas
   if (
     url.pathname.startsWith('/api') ||
+    url.pathname.startsWith('/node_modules') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/src') ||
+    url.searchParams.has('v') ||
+    url.searchParams.has('t') ||
+    url.pathname.endsWith('.tsx') ||
+    url.pathname.endsWith('.ts') ||
     url.hostname.includes('firestore.googleapis.com') ||
     url.hostname.includes('identitytoolkit.googleapis.com') ||
     url.hostname.includes('googleapis.com') ||

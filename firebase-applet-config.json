@@ -1,12 +1,10 @@
 {
   "projectId": "tortilleria-gestion",
-  "appId": "1:638888692422:web:87354e59fc64078060e5c7",
-  "apiKey": "AIzaSyDR8aJESac-_VYBcZskIcWotXwl1xBdEx4",
+  "appId": "1:638888692422:web:d107c381f14baaa060e5c7",
+  "apiKey": "AIzaSyAHx87AaBqboWYEAGhI6YZpSeDAI68LpiU",
   "authDomain": "tortilleria-gestion.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-sistemadegestind-780fc226-23ea-49be-b859-bb34c8cc8c0a",
+  "firestoreDatabaseId": "(default)",
   "storageBucket": "tortilleria-gestion.firebasestorage.app",
   "messagingSenderId": "638888692422",
-  "measurementId": "",
-  "oAuthClientId": "638888692422-qcnn4ohf3172c8qbpdr36mepk7g7e8d9.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "measurementId": "G-HCL7ZNFPFX"
 }

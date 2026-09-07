@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "638888692422",
+    "project_id": "tortilleria-gestion",
+    "storage_bucket": "tortilleria-gestion.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:638888692422:android:a32761fae759907460e5c7",
+        "android_client_info": {
+          "package_name": "com.torticontrol.pro"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "638888692422-qcnn4ohf3172c8qbpdr36mepk7g7e8d9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAsyj5aCd-48G75aSHlbNnhyCxl7xtEKZQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "638888692422-qcnn4ohf3172c8qbpdr36mepk7g7e8d9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
