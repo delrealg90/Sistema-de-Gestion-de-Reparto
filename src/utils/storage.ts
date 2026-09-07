@@ -30,6 +30,9 @@ const STORAGE_KEYS = {
   TIMELINE: 't_control_timeline_events'
 };
 
+// In-memory cache to reduce JSON.parse overhead during tight UI loops
+const memoryCache: Record<string, any> = {};
+
 export function getScopedKey(key: string, tenantId?: string): string {
   if (!tenantId || tenantId === 'legacy') return key;
   return `t_${tenantId}_${key}`;
@@ -66,6 +69,8 @@ export function initializeStorage(tenantId?: string) {
     const accounts = localStorage.getItem('t_control_accounts');
     const darkMode = localStorage.getItem('reparto_dark_mode');
     localStorage.clear();
+    // Clear cache too
+    Object.keys(memoryCache).forEach(k => delete memoryCache[k]);
     if (user) localStorage.setItem('t_control_logged_user', user);
     if (accounts) localStorage.setItem('t_control_accounts', accounts);
     if (darkMode) localStorage.setItem('reparto_dark_mode', darkMode);
@@ -88,36 +93,72 @@ export function initializeStorage(tenantId?: string) {
 }
 
 export function getConfig(tenantId?: string): ConfigGeneral {
-  initializeStorage(tenantId);
   const key = getScopedKey(STORAGE_KEYS.CONFIG, tenantId);
-  return JSON.parse(localStorage.getItem(key)!) as ConfigGeneral;
+  if (memoryCache[key]) return memoryCache[key];
+
+  const raw = localStorage.getItem(key);
+  if (!raw) {
+    initializeStorage(tenantId);
+    const retry = localStorage.getItem(key);
+    const parsed = JSON.parse(retry!);
+    memoryCache[key] = parsed;
+    return parsed;
+  }
+  const parsed = JSON.parse(raw);
+  memoryCache[key] = parsed;
+  return parsed;
 }
 
 export function saveConfig(config: ConfigGeneral, tenantId?: string): void {
   const key = getScopedKey(STORAGE_KEYS.CONFIG, tenantId);
   localStorage.setItem(key, JSON.stringify(config));
+  memoryCache[key] = config;
 }
 
 export function getTiendas(tenantId?: string): Tienda[] {
-  initializeStorage(tenantId);
   const key = getScopedKey(STORAGE_KEYS.TIENDAS, tenantId);
-  return JSON.parse(localStorage.getItem(key)!) as Tienda[];
+  if (memoryCache[key]) return memoryCache[key];
+
+  const raw = localStorage.getItem(key);
+  if (!raw) {
+    initializeStorage(tenantId);
+    const retry = localStorage.getItem(key);
+    const parsed = JSON.parse(retry!) as Tienda[];
+    memoryCache[key] = parsed;
+    return parsed;
+  }
+  const parsed = JSON.parse(raw);
+  memoryCache[key] = parsed;
+  return parsed;
 }
 
 export function saveTiendas(tiendas: Tienda[], tenantId?: string): void {
   const key = getScopedKey(STORAGE_KEYS.TIENDAS, tenantId);
   localStorage.setItem(key, JSON.stringify(tiendas));
+  memoryCache[key] = tiendas;
 }
 
 export function getRepartos(tenantId?: string): RepartoDia[] {
-  initializeStorage(tenantId);
   const key = getScopedKey(STORAGE_KEYS.REPARTOS, tenantId);
-  return JSON.parse(localStorage.getItem(key)!) as RepartoDia[];
+  if (memoryCache[key]) return memoryCache[key];
+
+  const raw = localStorage.getItem(key);
+  if (!raw) {
+    initializeStorage(tenantId);
+    const retry = localStorage.getItem(key);
+    const parsed = JSON.parse(retry || '[]') as RepartoDia[];
+    memoryCache[key] = parsed;
+    return parsed;
+  }
+  const parsed = JSON.parse(raw);
+  memoryCache[key] = parsed;
+  return parsed;
 }
 
 export function saveRepartos(repartos: RepartoDia[], tenantId?: string): void {
   const key = getScopedKey(STORAGE_KEYS.REPARTOS, tenantId);
   localStorage.setItem(key, JSON.stringify(repartos));
+  memoryCache[key] = repartos;
 }
 
 export function getRepartoActualId(tenantId?: string): string | null {

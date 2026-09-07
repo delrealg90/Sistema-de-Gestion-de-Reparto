@@ -41,7 +41,8 @@ import CierreView from './components/CierreView';
 import ComprasView from './components/ComprasView';
 import ShareModal from './components/ShareModal';
 import InstallModal from './components/InstallModal';
-import { 
+import WhatsAppButton from './components/WhatsAppButton';
+import {
   FileText, 
   Store, 
   History, 
@@ -67,6 +68,7 @@ import {
 } from 'lucide-react';
 import SuperAdminModal, { SuperAdminView } from './components/SuperAdminModal';
 import { motion, AnimatePresence } from 'motion/react';
+import { Capacitor } from '@capacitor/core';
 import {
   listenConfig,
   updateFirebaseConfig,
@@ -725,7 +727,7 @@ export default function App() {
   };
 
   // Operational Handlers (POS, Production, Purchases)
-  const handleRegistrarVenta = (venta: any) => {
+  const handleRegistrarVenta = useCallback((venta: any) => {
     if (!venta?.id) return;
 
     // Chequeo de ID único: prevenir duplicación en estado local
@@ -737,7 +739,7 @@ export default function App() {
     });
 
     // Persistencia local en localStorage con verificación de existencia por ID
-    const key = getScopedKey('t_control_pos_sales', user?.tenantId);
+    const key = getScopedKey('t_control_pos_sales', userRef.current?.tenantId);
     try {
       const storedRaw = localStorage.getItem(key);
       const storedList: any[] = storedRaw ? JSON.parse(storedRaw) : [];
@@ -750,21 +752,21 @@ export default function App() {
     }
 
     // Chequeo de ID único antes de registrar el movimiento de caja (evita duplicación en offline/sync)
-    const existingCash = getCashTransactions(user?.tenantId);
+    const existingCash = getCashTransactions(userRef.current?.tenantId);
     const alreadyInCash = existingCash.some(tx => tx.ventaId === venta.id || tx.id === `tx_${venta.id}`);
     if (!alreadyInCash) {
-      recordCashTransactionForSale(venta, user?.tenantId);
+      recordCashTransactionForSale(venta, userRef.current?.tenantId);
     }
 
     // Chequeo de ID único antes de registrar movimientos de inventario (evita doble descuento de stock)
-    const existingInv = getInventoryMovements(user?.tenantId);
+    const existingInv = getInventoryMovements(userRef.current?.tenantId);
     const alreadyInInv = existingInv.some(m => m.ventaId === venta.id);
     if (!alreadyInInv) {
-      recordInventoryMovementsForSale(venta, user?.tenantId);
+      recordInventoryMovementsForSale(venta, userRef.current?.tenantId);
     }
 
-    if (user?.tenantId) setFirebasePOSSale(venta, user.tenantId, user.uid);
-  };
+    if (userRef.current?.tenantId) setFirebasePOSSale(venta, userRef.current.tenantId, userRef.current.uid);
+  }, []);
 
   const handleAgregarProduccion = (log: any) => {
     const nuevas = [log, ...produccionLogs];
@@ -1497,6 +1499,9 @@ export default function App() {
         onClose={() => setShowSuperAdminModal(false)}
         currentUser={user}
       />
+
+      {/* FLOATING WHATSAPP SUPPORT BUTTON */}
+      <WhatsAppButton />
 
       {/* SPECIAL MEDIA PRINT STYLING HELPER */}
       <style>{`

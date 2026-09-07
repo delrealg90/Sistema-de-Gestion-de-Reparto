@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   ShoppingBag, 
   Trash2, 
@@ -30,7 +30,102 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfigGeneral, UserAccount, Tienda, POSItem, POSVentaDirecta } from '../types';
-import { getScopedKey, getLocalDateString } from '../utils/storage';
+import { getLocalDateString } from '../utils/storage';
+
+// =========================================================================
+// OPTIMIZED SUB-COMPONENTS (Memoized to prevent render cascades)
+// =========================================================================
+
+const ProductCard = React.memo(({ prod, onAdd }: { prod: any, onAdd: (p: any) => void }) => (
+  <button
+    onClick={() => onAdd(prod)}
+    className="bg-white dark:bg-slate-900 border-2 border-transparent hover:border-emerald-500/50 p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm text-left flex flex-col justify-between aspect-video transition-all hover:scale-[1.02] active:scale-95 cursor-pointer group"
+  >
+    <div className="flex justify-between items-start">
+      <div className="p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+        <Tag className="w-4 h-4 sm:w-5 sm:h-5" />
+      </div>
+      {prod.esPorPeso && <span className="text-[8px] sm:text-[9px] font-black bg-slate-100 dark:bg-slate-800 px-1.5 sm:px-2 py-0.5 rounded-full uppercase text-slate-500">Peso</span>}
+    </div>
+    <div>
+      <h4 className="text-[10px] sm:text-xs font-black text-slate-800 dark:text-slate-200 uppercase leading-tight line-clamp-2">{prod.nombre}</h4>
+      <div className="mt-1 flex items-baseline gap-1">
+        <span className="text-base sm:text-lg font-black text-slate-950 dark:text-white font-mono">${prod.precio.toFixed(2)}</span>
+        {prod.esPorPeso && <span className="text-[9px] sm:text-[10px] text-slate-400 font-bold">/Kg</span>}
+      </div>
+    </div>
+  </button>
+));
+
+const CartItemRow = React.memo(({ item, onUpdate }: { item: POSItem, onUpdate: (id: string, amt: number) => void }) => (
+  <motion.div
+    layout
+    initial={{ opacity: 0, x: 20 }}
+    animate={{ opacity: 1, x: 0 }}
+    exit={{ opacity: 0, x: -20 }}
+    className="flex justify-between items-start group"
+  >
+    <div className="flex-1 min-w-0 pr-3">
+      <h5 className="text-[13px] font-extrabold text-slate-800 dark:text-slate-200 truncate leading-tight">{item.nombre}</h5>
+      <span className="text-[11px] font-mono font-bold text-slate-400">${item.precio.toFixed(2)} c/u</span>
+    </div>
+
+    <div className="flex flex-col items-end gap-2">
+      <div className="flex items-center bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+        <button
+          onClick={() => onUpdate(item.id, item.esPorPeso ? -0.5 : -1)}
+          className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-rose-500 cursor-pointer"
+        >
+          <Minus className="w-3.5 h-3.5" />
+        </button>
+        <span className="w-10 text-center text-xs font-black font-mono text-slate-900 dark:text-white">
+          {item.cantidad}
+        </span>
+        <button
+          onClick={() => onUpdate(item.id, item.esPorPeso ? 0.5 : 1)}
+          className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-emerald-500 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      <span className="text-[13px] font-mono font-black text-slate-950 dark:text-white">
+        ${(item.precio * item.cantidad).toFixed(2)}
+      </span>
+    </div>
+  </motion.div>
+));
+
+const RecentSaleItem = React.memo(({ sale }: { sale: POSVentaDirecta }) => (
+  <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-100/50 dark:border-slate-800">
+    <div className="space-y-0.5">
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] font-black text-slate-800 dark:text-slate-200">#{sale.id.split('_').pop()}</span>
+        <span className="text-[10px] font-bold text-slate-400 uppercase">{sale.fechaHora}</span>
+      </div>
+      <p className="text-[10px] text-slate-500 truncate max-w-[200px]">
+        {sale.items.map(i => `${i.cantidad}${i.esPorPeso ? 'kg' : 'pz'} ${i.nombre.split(' ')[0]}`).join(', ')}
+      </p>
+    </div>
+    <div className="text-right">
+      <div className="text-xs font-black text-slate-900 dark:text-white font-mono">${sale.total.toFixed(2)}</div>
+      <span className="text-[9px] font-bold text-emerald-600 uppercase">{sale.metodoPago}</span>
+    </div>
+  </div>
+));
+
+const PaymentMethodButton = React.memo(({ m, active, onClick }: { m: any, active: boolean, onClick: (id: any) => void }) => (
+  <button
+    onClick={() => onClick(m.id)}
+    className={`flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all cursor-pointer ${active ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 font-black' : 'border-slate-100 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-850 font-bold'}`}
+  >
+    <m.icon className="w-5 h-5 mb-1.5" />
+    <span className="text-[10px] uppercase tracking-tighter">{m.label}</span>
+  </button>
+));
+
+// =========================================================================
+// MAIN POS VIEW COMPONENT
+// =========================================================================
 
 interface POSViewProps {
   config: ConfigGeneral;
@@ -55,7 +150,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
   const [showOtrosModal, setShowOtrosModal] = useState(false);
   const [otrosDesc, setOtrosDesc] = useState('');
   const [otrosPrecio, setOtrosPrecio] = useState('');
-  const [isSaving, setIsProcessing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [lastSale, setLastSale] = useState<POSVentaDirecta | null>(null);
 
   // Active Catalog based on Config
@@ -66,31 +161,32 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
     { id: 'frijol', nombre: 'Frijol Cocido (Pza)', precio: config.precioFrijolDefault, esPorPeso: false, color: 'amber' },
     { id: 'totopos', nombre: 'Totopos Bolsa (Pza)', precio: config.precioTotoposDefault ?? 30, esPorPeso: false, color: 'blue' },
     { id: 'salsas', nombre: 'Salsa Casera (Pza)', precio: config.precioSalsasDefault ?? 20, esPorPeso: false, color: 'rose' },
-  ], [config]);
+  ], [config.precioKgDefault, config.precioMasaDefault, config.precioFrijolDefault, config.precioTotoposDefault, config.precioSalsasDefault]);
 
-  // ACTIONS
-  const addToCart = (product: any) => {
+  // HANDLERS (Memoized)
+  const addToCart = useCallback((product: any) => {
     if (product.esPorPeso) {
       setShowWeightModal({ ...product, cantidad: 0 });
-      setTempWeight('1.0'); // Default 1kg
+      setTempWeight('1.0');
       return;
     }
 
-    const existing = cart.find(item => item.id === product.id);
-    if (existing) {
-      setCart(cart.map(item => {
-        if (item.id === product.id) {
-          const newQty = item.cantidad + 1;
-          return { ...item, cantidad: newQty, subtotal: parseFloat((newQty * item.precio).toFixed(2)) };
-        }
-        return item;
-      }));
-    } else {
-      setCart([...cart, { ...product, cantidad: 1, subtotal: product.precio }]);
-    }
-  };
+    setCart(prev => {
+      const existing = prev.find(item => item.id === product.id);
+      if (existing) {
+        return prev.map(item => {
+          if (item.id === product.id) {
+            const newQty = item.cantidad + 1;
+            return { ...item, cantidad: newQty, subtotal: parseFloat((newQty * item.precio).toFixed(2)) };
+          }
+          return item;
+        });
+      }
+      return [...prev, { ...product, cantidad: 1, subtotal: product.precio }];
+    });
+  }, []);
 
-  const confirmWeight = () => {
+  const confirmWeight = useCallback(() => {
     if (!showWeightModal) return;
     const qty = parseFloat(tempWeight);
 
@@ -99,22 +195,23 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       return;
     }
 
-    const existing = cart.find(item => item.id === showWeightModal.id);
-    if (existing) {
-      setCart(cart.map(item => {
-        if (item.id === showWeightModal.id) {
-          const newQty = item.cantidad + qty;
-          return { ...item, cantidad: newQty, subtotal: parseFloat((newQty * item.precio).toFixed(2)) };
-        }
-        return item;
-      }));
-    } else {
-      setCart([...cart, { ...showWeightModal, cantidad: qty, subtotal: parseFloat((qty * showWeightModal.precio).toFixed(2)) }]);
-    }
+    setCart(prev => {
+      const existing = prev.find(item => item.id === showWeightModal.id);
+      if (existing) {
+        return prev.map(item => {
+          if (item.id === showWeightModal.id) {
+            const newQty = item.cantidad + qty;
+            return { ...item, cantidad: newQty, subtotal: parseFloat((newQty * item.precio).toFixed(2)) };
+          }
+          return item;
+        });
+      }
+      return [...prev, { ...showWeightModal, cantidad: qty, subtotal: parseFloat((qty * showWeightModal.precio).toFixed(2)) }];
+    });
     setShowWeightModal(null);
-  };
+  }, [showWeightModal, tempWeight]);
 
-  const handleAddOtros = () => {
+  const handleAddOtros = useCallback(() => {
     const desc = otrosDesc.trim() || 'Otros Productos';
     const price = parseFloat(otrosPrecio) || 0;
     if (price <= 0) return;
@@ -128,26 +225,30 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       subtotal: price
     };
 
-    setCart([...cart, item]);
+    setCart(prev => [...prev, item]);
     setShowOtrosModal(false);
     setOtrosDesc('');
     setOtrosPrecio('');
-  };
+  }, [otrosDesc, otrosPrecio]);
 
-  const updateQuantity = (id: string, amount: number) => {
-    const item = cart.find(i => i.id === id);
-    if (!item) return;
+  const updateQuantity = useCallback((id: string, amount: number) => {
+    setCart(prev => {
+      const item = prev.find(i => i.id === id);
+      if (!item) return prev;
 
-    const newQty = Math.max(0, item.cantidad + amount);
-    if (newQty === 0) {
-      setCart(cart.filter(i => i.id !== id));
-    } else {
-      setCart(cart.map(i => i.id === id ? { ...i, cantidad: parseFloat(newQty.toFixed(2)), subtotal: parseFloat((newQty * i.precio).toFixed(2)) } : i));
-    }
-  };
+      const newQty = Math.max(0, item.cantidad + amount);
+      if (newQty === 0) {
+        return prev.filter(i => i.id !== id);
+      }
+      return prev.map(i => i.id === id ? { ...i, cantidad: parseFloat(newQty.toFixed(2)), subtotal: parseFloat((newQty * i.precio).toFixed(2)) } : i);
+    });
+  }, []);
+
+  const handleSetMetodoPago = useCallback((id: any) => setMetodoPago(id), []);
 
   // COMPUTATIONS
   const subtotal = useMemo(() => {
+    if (cart.length === 0) return 0;
     const raw = cart.reduce((acc, curr) => acc + (curr.precio * curr.cantidad), 0);
     return Math.round(raw * 100) / 100;
   }, [cart]);
@@ -155,7 +256,9 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
   const total = subtotal;
   const numericPagoCon = parseFloat(pagoCon) || 0;
   const cambio = numericPagoCon > total ? Math.round((numericPagoCon - total) * 100) / 100 : 0;
+
   const totalCajaHoy = useMemo(() => {
+    if (ventasHoy.length === 0) return 0;
     const raw = ventasHoy.reduce((acc, curr) => acc + curr.total, 0);
     return Math.round(raw * 100) / 100;
   }, [ventasHoy]);
@@ -174,7 +277,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       return;
     }
 
-    setIsProcessing(true);
+    setIsSaving(true);
 
     try {
       // Calculate Product Quantities for Stock / Production deduction
@@ -220,6 +323,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
         createdAt: now.toISOString()
       };
 
+      // Perform heavy operations asynchronously or deferred to let UI update
       onRegistrarVenta(nuevaVenta);
       setLastSale(nuevaVenta);
       setStep('SUCCESS');
@@ -232,16 +336,16 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
     } catch (err) {
       alert('Error al registrar la venta. Por favor intenta de nuevo.');
     } finally {
-      setIsProcessing(false);
+      setIsSaving(false);
     }
   };
 
-  const resetPOS = () => {
+  const resetPOS = useCallback(() => {
     setStep('CATALOG');
     setLastSale(null);
-  };
+  }, []);
 
-  // RENDER SUCCESS SCREEN
+  // SUCCESS SCREEN RENDER
   if (step === 'SUCCESS' && lastSale) {
     return (
       <motion.div
@@ -303,7 +407,6 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
     );
   }
 
-  // MAIN RENDER (CATALOG + CART)
   return (
     <div className="flex flex-col md:flex-row gap-6 min-h-[calc(100vh-10rem)]">
 
@@ -338,25 +441,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
         {/* PRODUCTS GRID */}
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {catalog.map((prod) => (
-            <button
-              key={prod.id}
-              onClick={() => addToCart(prod)}
-              className="bg-white dark:bg-slate-900 border-2 border-transparent hover:border-emerald-500/50 p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm text-left flex flex-col justify-between aspect-video transition-all hover:scale-[1.02] active:scale-95 cursor-pointer group"
-            >
-              <div className="flex justify-between items-start">
-                <div className={`p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:text-white transition-colors`}>
-                  <Tag className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                {prod.esPorPeso && <span className="text-[8px] sm:text-[9px] font-black bg-slate-100 dark:bg-slate-800 px-1.5 sm:px-2 py-0.5 rounded-full uppercase text-slate-500">Peso</span>}
-              </div>
-              <div>
-                <h4 className="text-[10px] sm:text-xs font-black text-slate-800 dark:text-slate-200 uppercase leading-tight line-clamp-2">{prod.nombre}</h4>
-                <div className="mt-1 flex items-baseline gap-1">
-                  <span className="text-base sm:text-lg font-black text-slate-950 dark:text-white font-mono">${prod.precio.toFixed(2)}</span>
-                  {prod.esPorPeso && <span className="text-[9px] sm:text-[10px] text-slate-400 font-bold">/Kg</span>}
-                </div>
-              </div>
-            </button>
+            <ProductCard key={prod.id} prod={prod} onAdd={addToCart} />
           ))}
 
           {/* OTROS BUTTON */}
@@ -369,7 +454,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
           </button>
         </div>
 
-        {/* RECENT SALES (DESKTOP ONLY OR SCROLLABLE) */}
+        {/* RECENT SALES */}
         <div className="hidden sm:block bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-xs overflow-hidden">
           <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
             <Clock className="w-4 h-4" />
@@ -377,23 +462,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
           </h3>
           <div className="space-y-3 max-h-[200px] overflow-y-auto pr-1 custom-scrollbar">
             {ventasHoy.length > 0 ? (
-              ventasHoy.map((v) => (
-                <div key={v.id} className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-100/50 dark:border-slate-800">
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-black text-slate-800 dark:text-slate-200">#{v.id.split('_').pop()}</span>
-                      <span className="text-[10px] font-bold text-slate-400 uppercase">{v.fechaHora}</span>
-                    </div>
-                    <p className="text-[10px] text-slate-500 truncate max-w-[200px]">
-                      {v.items.map(i => `${i.cantidad}${i.esPorPeso ? 'kg' : 'pz'} ${i.nombre.split(' ')[0]}`).join(', ')}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-xs font-black text-slate-900 dark:text-white font-mono">${v.total.toFixed(2)}</div>
-                    <span className="text-[9px] font-bold text-emerald-600 uppercase">{v.metodoPago}</span>
-                  </div>
-                </div>
-              ))
+              ventasHoy.map((v) => <RecentSaleItem key={v.id} sale={v} />)
             ) : (
               <div className="py-8 text-center text-slate-400 text-xs italic">Aún no hay ventas registradas hoy.</div>
             )}
@@ -421,42 +490,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
             <AnimatePresence mode="popLayout">
               {cart.length > 0 ? (
                 cart.map((item) => (
-                  <motion.div
-                    layout
-                    key={item.id}
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    className="flex justify-between items-start group"
-                  >
-                    <div className="flex-1 min-w-0 pr-3">
-                      <h5 className="text-[13px] font-extrabold text-slate-800 dark:text-slate-200 truncate leading-tight">{item.nombre}</h5>
-                      <span className="text-[11px] font-mono font-bold text-slate-400">${item.precio.toFixed(2)} c/u</span>
-                    </div>
-
-                    <div className="flex flex-col items-end gap-2">
-                      <div className="flex items-center bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
-                        <button
-                          onClick={() => updateQuantity(item.id, item.esPorPeso ? -0.5 : -1)}
-                          className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-rose-500 cursor-pointer"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="w-10 text-center text-xs font-black font-mono text-slate-900 dark:text-white">
-                          {item.cantidad}
-                        </span>
-                        <button
-                          onClick={() => updateQuantity(item.id, item.esPorPeso ? 0.5 : 1)}
-                          className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-emerald-500 cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <span className="text-[13px] font-mono font-black text-slate-950 dark:text-white">
-                        ${(item.precio * item.cantidad).toFixed(2)}
-                      </span>
-                    </div>
-                  </motion.div>
+                  <CartItemRow key={item.id} item={item} onUpdate={updateQuantity} />
                 ))
               ) : (
                 <div className="h-full flex flex-col items-center justify-center text-center space-y-4 py-10">
@@ -520,14 +554,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                     { id: 'TRANSFERENCIA', icon: RotateCcw, label: 'Transf.' },
                     { id: 'CREDITO', icon: User, label: 'Crédito' }
                   ].map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => setMetodoPago(m.id as any)}
-                      className={`flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all cursor-pointer ${metodoPago === m.id ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 font-black' : 'border-slate-100 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-850 font-bold'}`}
-                    >
-                      <m.icon className="w-5 h-5 mb-1.5" />
-                      <span className="text-[10px] uppercase tracking-tighter">{m.label}</span>
-                    </button>
+                    <PaymentMethodButton key={m.id} m={m} active={metodoPago === m.id} onClick={handleSetMetodoPago} />
                   ))}
                 </div>
 
@@ -682,7 +709,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
             <motion.div
               initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-8 w-full max-w-sm shadow-2xl border border-slate-100 dark:border-slate-800 space-y-5"
+              className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-8 w-full max-sm shadow-2xl border border-slate-100 dark:border-slate-800 space-y-5"
             >
               <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight text-center">Producto Genérico</h3>
 
@@ -722,7 +749,6 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
         )}
       </AnimatePresence>
 
-      {/* STYLES */}
       <style>{`
         .custom-scrollbar::-webkit-scrollbar {
           width: 4px;
@@ -736,6 +762,13 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
         }
         .dark .custom-scrollbar::-webkit-scrollbar-thumb {
           background: #334155;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+          display: none;
+        }
+        .no-scrollbar {
+          -ms-overflow-style: none;
+          scrollbar-width: none;
         }
       `}</style>
 
