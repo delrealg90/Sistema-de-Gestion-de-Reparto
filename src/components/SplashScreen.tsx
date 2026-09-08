@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { 
   Flame, 
@@ -27,12 +27,28 @@ interface SplashScreenProps {
 }
 
 export default function SplashScreen({ onComplete }: SplashScreenProps) {
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const [canSkip, setCanSkip] = useState(false);
+
   useEffect(() => {
-    const timer = setTimeout(() => {
-      onComplete();
-    }, 3200); // Premium launch delay for high-end feel and assets caching
-    return () => clearTimeout(timer);
-  }, [onComplete]);
+    // Show skip option after 1.5s in case the device is slow
+    const skipTimer = setTimeout(() => setCanSkip(true), 1500);
+
+    // Guaranteed auto-complete after 2400ms
+    const completeTimer = setTimeout(() => {
+      onCompleteRef.current();
+    }, 2400);
+
+    return () => {
+      clearTimeout(skipTimer);
+      clearTimeout(completeTimer);
+    };
+  }, []);
+
+  const handleContainerClick = () => {
+    onCompleteRef.current();
+  };
 
   // Faint background icons config with fixed coordinates for a beautiful, organic layout
   const backgroundIcons = [
@@ -51,7 +67,8 @@ export default function SplashScreen({ onComplete }: SplashScreenProps) {
   return (
     <div 
       id="t_splash_screen"
-      className="fixed inset-0 z-50 flex flex-col items-center justify-between p-8 overflow-hidden bg-gradient-to-b from-[#0F172A] to-[#163D2A] text-white select-none"
+      onClick={handleContainerClick}
+      className="fixed inset-0 z-50 flex flex-col items-center justify-between p-8 overflow-hidden bg-gradient-to-b from-[#0F172A] to-[#163D2A] text-white select-none cursor-pointer"
     >
       {/* 1. Subdued Floating Background Icons (Less than 10% opacity) */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none opacity-[0.06]">
@@ -169,7 +186,7 @@ export default function SplashScreen({ onComplete }: SplashScreenProps) {
           transition={{ duration: 0.5, delay: 0.6 }}
         >
           <span className="text-[11px] font-semibold text-emerald-400 tracking-wider uppercase font-mono">
-            Inicializando sistema...
+            {canSkip ? 'Toca para continuar...' : 'Inicializando sistema...'}
           </span>
           <span className="text-[9px] text-slate-400 tracking-widest">
             v3.2.0 Enterprise

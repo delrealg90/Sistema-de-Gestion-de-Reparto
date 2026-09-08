@@ -111,10 +111,12 @@ import {
   db
 } from './lib/firebase';
 import { getScopedKey } from './utils/storage';
+import { withTimeout } from './utils/asyncUtils';
 
 export default function App() {
   // 1. BOOT & SPLASH STATE
   const [showSplash, setShowSplash] = useState(true);
+  const [isAppMounted, setIsAppMounted] = useState(false);
 
   // 2. USER STATE (Critical Persistence)
   const [user, setUser] = useState<UserAccount | null>(() => {
@@ -140,6 +142,19 @@ export default function App() {
   const userRef = useRef<UserAccount | null>(user);
   useEffect(() => { userRef.current = user; }, [user]);
 
+  // Synchronous tenant resolution to hydrate state on the very first render tick
+  const initialTenantId = (() => {
+    if (typeof window === 'undefined') return 'tenant_default';
+    try {
+      const stored = localStorage.getItem('t_control_logged_user');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        return parsed?.tenantId || 'tenant_default';
+      }
+    } catch {}
+    return 'tenant_default';
+  })();
+
   // 3. SECURITY STATE
   const [isLocked, setIsLocked] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -152,15 +167,61 @@ export default function App() {
     return false;
   });
 
-  // 4. BUSINESS DATA STATE
-  const [config, setConfig] = useState<ConfigGeneral | null>(null);
-  const [tiendas, setTiendas] = useState<Tienda[]>([]);
-  const [repartos, setRepartos] = useState<RepartoDia[]>([]);
-  const [posSales, setPosSales] = useState<any[]>([]);
-  const [produccionLogs, setProduccionLogs] = useState<any[]>([]);
-  const [compras, setCompras] = useState<any[]>([]);
+  // 4. BUSINESS DATA STATE (Hydrated synchronously for immediate, zero-lag UI rendering)
+  const [config, setConfig] = useState<ConfigGeneral>(() => {
+    try {
+      return getConfig(initialTenantId) || DEFAULT_CONFIG;
+    } catch {
+      return DEFAULT_CONFIG;
+    }
+  });
+  const [tiendas, setTiendas] = useState<Tienda[]>(() => {
+    try {
+      return getTiendas(initialTenantId) || [];
+    } catch {
+      return [];
+    }
+  });
+  const [repartos, setRepartos] = useState<RepartoDia[]>(() => {
+    try {
+      return getRepartos(initialTenantId) || [];
+    } catch {
+      return [];
+    }
+  });
+  const [posSales, setPosSales] = useState<any[]>(() => {
+    try {
+      return getPOSSales(initialTenantId) || [];
+    } catch {
+      return [];
+    }
+  });
+  const [produccionLogs, setProduccionLogs] = useState<any[]>(() => {
+    try {
+      return getProduccionLogs(initialTenantId) || [];
+    } catch {
+      return [];
+    }
+  });
+  const [compras, setCompras] = useState<any[]>(() => {
+    try {
+      return getCompras(initialTenantId) || [];
+    } catch {
+      return [];
+    }
+  });
   const [accounts, setAccounts] = useState<UserAccount[]>([]);
-  const [repartoActual, setRepartoActual] = useState<RepartoDia | null>(null);
+  const [repartoActual, setRepartoActual] = useState<RepartoDia | null>(() => {
+    try {
+      const activeId = getRepartoActualId(initialTenantId);
+      if (activeId) {
+        const loadedRepartos = getRepartos(initialTenantId);
+        const active = loadedRepartos.find(r => r.id === activeId);
+        if (active && !active.completado) return active;
+      }
+    } catch {}
+    return null;
+  });
 
   // 5. UI FLOW STATE
   const [activeTab, setActiveTab] = useState<'inicio' | 'venta' | 'reparto' | 'inventario' | 'mas'>('inicio');
@@ -175,6 +236,19 @@ export default function App() {
   const [showAppLogoutModal, setShowAppLogoutModal] = useState(false);
   const [showSuperAdminModal, setShowSuperAdminModal] = useState(false);
   const [isForcingSync, setIsForcingSync] = useState(false);
+
+  // Mount tracking: Marks the application as mounted to coordinate post-mount tasks
+  useEffect(() => {
+    setIsAppMounted(true);
+  }, []);
+
+  // Absolute safety timeout: Splash screen MUST close within 3.2s regardless of network conditions
+  useEffect(() => {
+    const splashLimitTimer = setTimeout(() => {
+      setShowSplash(false);
+    }, 3200);
+    return () => clearTimeout(splashLimitTimer);
+  }, []);
 
   // 6. STABLE CALLBACKS
   const persistUserSession = useCallback((updatedUser: UserAccount | null) => {
@@ -206,69 +280,102 @@ export default function App() {
     setIsLocked(false);
   }, [persistUserSession]);
 
-  // 7. INITIALIZATION EFFECT (High Resilience)
+  // 7. BACKGROUND DATA SYNC (Updates storage and ensures memory cache integrity on tenant switch)
   useEffect(() => {
     const activeTenantId = user?.tenantId || 'tenant_default';
-    console.log('[BOOT] Starting data initialization for tenant:', activeTenantId);
-
     let isMounted = true;
 
-    async function boot() {
+    async function syncTenantStorage() {
       try {
-        initializeStorage(activeTenantId);
+        await withTimeout(
+          () => initializeStorage(activeTenantId),
+          1500,
+          undefined,
+          'syncTenantStorage.initializeStorage'
+        );
 
-        // 1. Load from storage using centralized and cached helpers
-        const savedConfig = getConfig(activeTenantId);
-        if (isMounted) setConfig(savedConfig);
+        // Verify and refresh state if tenant was switched
+        const savedConfig = await withTimeout(
+          () => getConfig(activeTenantId),
+          1500,
+          DEFAULT_CONFIG,
+          'syncTenantStorage.getConfig'
+        );
+        if (isMounted) setConfig(savedConfig || DEFAULT_CONFIG);
 
-        const loadedTiendas = getTiendas(activeTenantId);
-        if (isMounted) setTiendas(loadedTiendas);
+        const loadedTiendas = await withTimeout(
+          () => getTiendas(activeTenantId),
+          1500,
+          [],
+          'syncTenantStorage.getTiendas'
+        );
+        if (isMounted) setTiendas(loadedTiendas || []);
 
-        const loadedRepartos = getRepartos(activeTenantId);
-        if (isMounted) setRepartos(loadedRepartos);
+        const loadedRepartos = await withTimeout(
+          () => getRepartos(activeTenantId),
+          1500,
+          [],
+          'syncTenantStorage.getRepartos'
+        );
+        if (isMounted) setRepartos(loadedRepartos || []);
 
-        // 2. Load operational data using centralized helpers
+        const loadedSales = await withTimeout(
+          () => getPOSSales(activeTenantId),
+          1500,
+          [],
+          'syncTenantStorage.getPOSSales'
+        );
+        const loadedLogs = await withTimeout(
+          () => getProduccionLogs(activeTenantId),
+          1500,
+          [],
+          'syncTenantStorage.getProduccionLogs'
+        );
+        const loadedComps = await withTimeout(
+          () => getCompras(activeTenantId),
+          1500,
+          [],
+          'syncTenantStorage.getCompras'
+        );
+
         if (isMounted) {
-          setPosSales(getPOSSales(activeTenantId));
-          setProduccionLogs(getProduccionLogs(activeTenantId));
-          setCompras(getCompras(activeTenantId));
+          setPosSales(loadedSales || []);
+          setProduccionLogs(loadedLogs || []);
+          setCompras(loadedComps || []);
         }
 
-        const activeId = getRepartoActualId(activeTenantId);
+        const activeId = await withTimeout(
+          () => getRepartoActualId(activeTenantId),
+          1500,
+          null,
+          'syncTenantStorage.getRepartoActualId'
+        );
         if (activeId && loadedRepartos && isMounted) {
           const active = loadedRepartos.find(r => r.id === activeId);
           if (active && !active.completado) setRepartoActual(active);
         }
-
-        console.log('[BOOT] Initialization step successful.');
       } catch (e) {
-        console.error('[BOOT] Error during data init:', e);
-        if (isMounted && !config) setConfig(DEFAULT_CONFIG);
+        console.error('[BOOT] Error during background data sync:', e);
       }
     }
 
-    boot();
-
-    // Safety timeout: If Splash is still here after 8 seconds, force entry
-    const safetyTimer = setTimeout(() => {
-      if (showSplash) {
-        console.warn('[BOOT] Safety timeout triggered: forcing Splash close');
-        setShowSplash(false);
-      }
-    }, 8000);
+    syncTenantStorage();
 
     return () => {
       isMounted = false;
-      clearTimeout(safetyTimer);
     };
   }, [user?.tenantId]);
 
-  // 8. AUTHENTICATION & SYNC LAYER
+  // 8. AUTHENTICATION & SYNC LAYER (Protected against hanging promises)
   useEffect(() => {
+    let isMounted = true;
+
     if (!Capacitor.isNativePlatform()) {
-      checkAuthRedirectResult().then((redirectUser) => {
-        if (redirectUser) persistUserSession(redirectUser);
-      }).catch(err => console.warn('[AUTH] Redirect check failed:', err));
+      withTimeout(checkAuthRedirectResult(), 3500, null, 'checkAuthRedirectResult')
+        .then((redirectUser) => {
+          if (redirectUser && isMounted) persistUserSession(redirectUser);
+        })
+        .catch(err => console.warn('[AUTH] Redirect check failed:', err));
     }
 
     const unsubscribe = onAuthUserChanged(async (firebaseUser) => {
@@ -276,15 +383,25 @@ export default function App() {
       if (firebaseUser) {
         if (!activeLocalUser || activeLocalUser.uid !== firebaseUser.uid) {
           try {
-            const profile = await getUserProfile(firebaseUser.uid);
+            const profile = await withTimeout(
+              getUserProfile(firebaseUser.uid),
+              3500,
+              null,
+              'onAuthUserChanged.getUserProfile'
+            );
             if (profile) {
               if (profile.status === 'inactivo') {
-                await logoutFirebase().catch(() => {});
+                await withTimeout(logoutFirebase(), 2000, undefined, 'logoutFirebase').catch(() => {});
                 return;
               }
-              persistUserSession(profile);
+              if (isMounted) persistUserSession(profile);
             } else {
-              const autoTenantId = await createTenant('Mi Tortillería', firebaseUser.uid);
+              const autoTenantId = await withTimeout(
+                createTenant('Mi Tortillería', firebaseUser.uid),
+                3500,
+                'tenant_default',
+                'onAuthUserChanged.createTenant'
+              );
               const autoProfile: UserAccount = {
                 uid: firebaseUser.uid,
                 tenantId: autoTenantId,
@@ -299,8 +416,13 @@ export default function App() {
                 lastLoginAt: new Date().toISOString(),
                 createdAt: new Date().toISOString()
               };
-              await setDoc(doc(db, 'usuarios', firebaseUser.uid), autoProfile).catch(() => {});
-              persistUserSession(autoProfile);
+              await withTimeout(
+                setDoc(doc(db, 'usuarios', firebaseUser.uid), autoProfile),
+                3000,
+                undefined,
+                'onAuthUserChanged.setDoc'
+              ).catch(() => {});
+              if (isMounted) persistUserSession(autoProfile);
             }
           } catch (e) { console.warn('[AUTH] Sync error:', e); }
         }
@@ -311,29 +433,24 @@ export default function App() {
       if (e.key === 't_control_logged_user' && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
-          if (parsed && parsed.uid !== userRef.current?.uid) setUser(parsed);
+          if (parsed && parsed.uid !== userRef.current?.uid && isMounted) setUser(parsed);
         } catch {}
       }
     };
     window.addEventListener('storage', handleStorage);
 
     return () => {
+      isMounted = false;
       unsubscribe();
       window.removeEventListener('storage', handleStorage);
     };
   }, [persistUserSession]);
 
-  // 9. FIRESTORE SYNC (Real-time)
+  // 9. FIRESTORE SYNC (Real-time listeners)
   const userSyncKey = user && !user.isGuest ? (user.tenantId || user.uid) : null;
-  const hasSeededRef = useRef(false);
 
   useEffect(() => {
-    if (!userSyncKey || !config || !user?.tenantId) return;
-
-    if (!hasSeededRef.current) {
-      hasSeededRef.current = true;
-      seedDatabaseIfEmpty(config, tiendas, repartos, user.tenantId, user.uid);
-    }
+    if (!userSyncKey || !user?.tenantId) return;
 
     const unsubs = [
       listenConfig(user.tenantId, (cfg) => {
@@ -373,9 +490,53 @@ export default function App() {
     ];
 
     return () => unsubs.forEach(u => u());
-  }, [userSyncKey, config]);
+  }, [userSyncKey]);
 
-  // 10. HANDLERS (Business Logic)
+  // 10. DELAYED FIRESTORE DATABASE SEEDING
+  // Explicitly deferred until AFTER the application has successfully mounted and rendered its UI,
+  // preventing network round-trips and DB writes from competing with the initial render or blocking UI responsiveness.
+  const hasSeededRef = useRef(false);
+
+  useEffect(() => {
+    // Only proceed once the app is mounted and we have an authenticated user with a tenant
+    if (!isAppMounted || !user?.tenantId || user.isGuest || hasSeededRef.current) return;
+
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let idleId: number | null = null;
+
+    const executeSeed = () => {
+      if (hasSeededRef.current) return;
+      hasSeededRef.current = true;
+      console.log('[SEED] App successfully mounted. Executing delayed background database seeding for tenant:', user.tenantId);
+
+      withTimeout(
+        seedDatabaseIfEmpty(config, tiendas, repartos, user.tenantId, user.uid),
+        5000,
+        undefined,
+        'delayedSeedDatabaseIfEmpty'
+      ).catch((err) => {
+        console.warn('[SEED] Delayed background seed completed or bypassed:', err);
+      });
+    };
+
+    // Delay by 2.5s and schedule during idle time to guarantee zero UI interference
+    timerId = setTimeout(() => {
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        idleId = (window as any).requestIdleCallback(executeSeed, { timeout: 3000 });
+      } else {
+        executeSeed();
+      }
+    }, 2500);
+
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      if (idleId && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+        (window as any).cancelIdleCallback(idleId);
+      }
+    };
+  }, [isAppMounted, user?.tenantId, user?.isGuest, user?.uid, config, tiendas, repartos]);
+
+  // 11. HANDLERS (Business Logic)
   const handleLogout = async () => {
     persistUserSession(null);
     try { await logoutFirebase(); } catch {}
@@ -511,7 +672,21 @@ export default function App() {
     if (isForcingSync || !user?.tenantId) return;
     setIsForcingSync(true);
     try {
-      const res = await forceSyncDatabase(config!, tiendas, repartos, user.tenantId, user.uid);
+      const res = await withTimeout(
+        forceSyncDatabase(config, tiendas, repartos, user.tenantId, user.uid),
+        8000,
+        {
+          success: false,
+          isOnline: false,
+          syncedTiendas: 0,
+          syncedRepartos: 0,
+          syncedConfig: false,
+          pendingChangesPushed: 0,
+          message: 'Tiempo de espera agotado al sincronizar',
+          timestamp: new Date().toLocaleTimeString()
+        },
+        'forceSyncDatabase'
+      );
       setToastMessage({ title: 'Sincronización', body: res.message }); setShowToast(true);
     } catch { setToastMessage({ title: 'Error', body: 'Fallo al sincronizar.' }); setShowToast(true); }
     finally { setIsForcingSync(false); }
