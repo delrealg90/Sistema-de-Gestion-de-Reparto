@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { 
   Flame, 
@@ -25,24 +25,38 @@ interface SplashScreenProps {
 }
 
 export default function SplashScreen({ onComplete }: SplashScreenProps) {
-  const hasCompletedRef = useRef(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const hasTriggeredRef = useRef(false);
+  const [canSkip, setCanSkip] = useState(false);
+
+  const triggerComplete = () => {
+    if (!hasTriggeredRef.current) {
+      hasTriggeredRef.current = true;
+      onCompleteRef.current();
+    }
+  };
 
   useEffect(() => {
-    console.log('[SPLASH] Mount');
+    // Show skip option after 1.5s
+    const skipTimer = setTimeout(() => setCanSkip(true), 1500);
 
-    const timer = setTimeout(() => {
-      if (!hasCompletedRef.current) {
-        console.log('[SPLASH] Triggering completion');
-        hasCompletedRef.current = true;
-        onComplete();
-      }
-    }, 3200);
+    // Auto-complete after 3000ms
+    const completeTimer = setTimeout(() => {
+      triggerComplete();
+    }, 3000);
 
     return () => {
-      console.log('[SPLASH] Unmount');
-      clearTimeout(timer);
+      clearTimeout(skipTimer);
+      clearTimeout(completeTimer);
     };
-  }, [onComplete]);
+  }, []);
+
+  const handleContainerClick = () => {
+    if (canSkip) {
+      triggerComplete();
+    }
+  };
 
   const backgroundIcons = [
     { Icon: Flame, x: '10%', y: '15%', size: 36, delay: 0 },
@@ -58,7 +72,11 @@ export default function SplashScreen({ onComplete }: SplashScreenProps) {
   ];
 
   return (
-    <div id="t_splash_screen" className="fixed inset-0 z-[9999] flex flex-col items-center justify-between p-8 overflow-hidden bg-gradient-to-b from-[#0F172A] to-[#163D2A] text-white select-none">
+    <div
+      id="t_splash_screen"
+      onClick={handleContainerClick}
+      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-between p-8 overflow-hidden bg-gradient-to-b from-[#0F172A] to-[#163D2A] text-white select-none ${canSkip ? 'cursor-pointer' : ''}`}
+    >
       <div className="absolute inset-0 overflow-hidden pointer-events-none opacity-[0.06]">
         {backgroundIcons.map((item, index) => (
           <motion.div key={index} className="absolute" style={{ left: item.x, top: item.y }} initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 1.2, delay: item.delay }}>
@@ -89,8 +107,10 @@ export default function SplashScreen({ onComplete }: SplashScreenProps) {
           <div className="absolute w-2 h-2 bg-emerald-400 rounded-full blur-[2px]" />
         </div>
         <motion.div className="flex flex-col items-center gap-1" animate={{ opacity: 1 }} initial={{ opacity: 0 }}>
-          <span className="text-[11px] font-semibold text-emerald-400 tracking-wider uppercase font-mono">Inicializando sistema...</span>
-          <span className="text-[9px] text-slate-400 tracking-widest">v3.2.1 Stable</span>
+          <span className="text-[11px] font-semibold text-emerald-400 tracking-wider uppercase font-mono">
+            {canSkip ? 'Toca para continuar...' : 'Inicializando sistema...'}
+          </span>
+          <span className="text-[9px] text-slate-400 tracking-widest">v3.3.0 Stable</span>
         </motion.div>
       </div>
     </div>

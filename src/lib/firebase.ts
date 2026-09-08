@@ -41,6 +41,7 @@ import {
 } from 'firebase/firestore';
 import { Tienda, RepartoDia, ConfigGeneral, UserAccount, Tenant, POSVentaDirecta, SyncOperation } from '../types';
 import { getScopedKey, getSyncQueue, updateSyncOperation } from '../utils/storage';
+import { withTimeout } from '../utils/asyncUtils';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 // Initialize Firebase App safely
@@ -527,11 +528,16 @@ export async function seedDatabaseIfEmpty(
   if (!tenantId) return;
   const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid;
   try {
-    // Check if config exists for this tenant
+    // Check if config exists for this tenant with timeout protection
     const configDocRef = doc(db, 'config', tenantId);
     let configDocSnapshot;
     try {
-      configDocSnapshot = await getDoc(configDocRef);
+      configDocSnapshot = await withTimeout(
+        getDoc(configDocRef),
+        3000,
+        null,
+        `seedConfigCheck(${tenantId})`
+      );
     } catch (err) {
       console.warn(`Seed check warning for config/${tenantId}:`, err);
     }
@@ -541,12 +547,17 @@ export async function seedDatabaseIfEmpty(
       await updateFirebaseConfig(localConfig, tenantId, activeUserId).catch(console.warn);
     }
 
-    // Check if tiendas exist for this tenant
+    // Check if tiendas exist for this tenant with timeout protection
     const tiendasCollection = collection(db, 'tiendas');
     const qTiendas = query(tiendasCollection, where('tenantId', '==', tenantId));
     let tiendasSnapshot;
     try {
-      tiendasSnapshot = await getDocs(qTiendas);
+      tiendasSnapshot = await withTimeout(
+        getDocs(qTiendas),
+        3000,
+        null,
+        `seedTiendasCheck(${tenantId})`
+      );
     } catch (err) {
       console.warn(`Seed check warning for tiendas (${tenantId}):`, err);
     }
@@ -563,15 +574,20 @@ export async function seedDatabaseIfEmpty(
           createdBy: activeUserId || 'unknown'
         });
       });
-      await batch.commit().catch(console.warn);
+      await withTimeout(batch.commit(), 3000, undefined, 'seedBatchTiendas').catch(console.warn);
     }
 
-    // Check if repartos exist for this tenant
+    // Check if repartos exist for this tenant with timeout protection
     const repartosCollection = collection(db, 'repartos');
     const qRepartos = query(repartosCollection, where('tenantId', '==', tenantId));
     let repartosSnapshot;
     try {
-      repartosSnapshot = await getDocs(qRepartos);
+      repartosSnapshot = await withTimeout(
+        getDocs(qRepartos),
+        3000,
+        null,
+        `seedRepartosCheck(${tenantId})`
+      );
     } catch (err) {
       console.warn(`Seed check warning for repartos (${tenantId}):`, err);
     }
@@ -587,7 +603,7 @@ export async function seedDatabaseIfEmpty(
           createdBy: activeUserId || 'unknown'
         });
       });
-      await batch.commit();
+      await withTimeout(batch.commit(), 3000, undefined, 'seedBatchRepartos').catch(console.warn);
     }
   } catch (error) {
     console.warn("Seeding database check bypassed or offline:", error);
@@ -794,8 +810,13 @@ export async function authReady(): Promise<void> {
 export async function getUserProfile(uid: string): Promise<UserAccount | null> {
   try {
     const userDocRef = doc(db, 'usuarios', uid);
-    const docSnap = await getDoc(userDocRef);
-    if (docSnap.exists()) {
+    const docSnap = await withTimeout(
+      getDoc(userDocRef),
+      3500,
+      null,
+      `getUserProfile(${uid})`
+    );
+    if (docSnap && docSnap.exists()) {
       const data = docSnap.data();
       return {
         ...data,
@@ -817,8 +838,13 @@ export async function getUserProfile(uid: string): Promise<UserAccount | null> {
 export async function getTenant(tenantId: string): Promise<Tenant | null> {
   try {
     const tenantDocRef = doc(db, 'tenants', tenantId);
-    const docSnap = await getDoc(tenantDocRef);
-    if (docSnap.exists()) {
+    const docSnap = await withTimeout(
+      getDoc(tenantDocRef),
+      3500,
+      null,
+      `getTenant(${tenantId})`
+    );
+    if (docSnap && docSnap.exists()) {
       return docSnap.data() as Tenant;
     }
     return null;
@@ -845,7 +871,12 @@ export async function createTenant(nombre: string, propietarioUid: string): Prom
     updatedAt: now
   };
 
-  await setDoc(tenantDocRef, tenantData);
+  await withTimeout(
+    setDoc(tenantDocRef, tenantData),
+    3500,
+    undefined,
+    `createTenant(${tenantId})`
+  ).catch(console.warn);
   return tenantId;
 }
 
@@ -855,7 +886,12 @@ export async function createTenant(nombre: string, propietarioUid: string): Prom
 export async function checkAuthRedirectResult(): Promise<UserAccount | null> {
   try {
     const activeAuth = getFirebaseAuth();
-    const result = await getRedirectResult(activeAuth);
+    const result = await withTimeout(
+      getRedirectResult(activeAuth),
+      3500,
+      null,
+      'checkAuthRedirectResult'
+    );
     if (result && result.user) {
       const user = result.user;
 
