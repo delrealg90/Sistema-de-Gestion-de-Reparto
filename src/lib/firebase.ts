@@ -955,7 +955,7 @@ export async function loginWithEmail(email: string, password: string): Promise<U
     // Fetch profile from Firestore
     let profile = await getUserProfile(user.uid);
     
-    if (profile) {
+      if (profile) {
       if (profile.status === 'inactivo') {
         await signOut(activeAuth);
         throw new Error('Tu cuenta está desactivada. Contacta al administrador.');
@@ -968,6 +968,7 @@ export async function loginWithEmail(email: string, password: string): Promise<U
       return profile;
     } else {
       // Auto-heal missing profile document for authenticated users
+      // SECURITY: Default role for missing profiles is now 'repartidor' (restricted)
       const tenantId = await createTenant('Mi Tortillería', user.uid);
       const now = new Date().toISOString();
       profile = {
@@ -975,7 +976,7 @@ export async function loginWithEmail(email: string, password: string): Promise<U
         tenantId,
         email: user.email || cleanEmail,
         nombre: user.displayName || (cleanEmail.split('@')[0] || 'Administrador'),
-        role: 'administrador',
+        role: 'repartidor', // Default to restricted role
         status: 'activo',
         tortilleria: 'Mi Tortillería',
         pin: Math.floor(1000 + Math.random() * 9000).toString(),
@@ -1032,7 +1033,7 @@ export async function loginWithGoogle(): Promise<UserAccount | void> {
           tenantId,
           email: user.email || '',
           nombre: user.displayName || 'Usuario Google',
-          role: 'administrador',
+          role: 'repartidor', // Default to restricted role
           status: 'activo',
           tortilleria: 'Mi Negocio',
           pin: Math.floor(1000 + Math.random() * 9000).toString(),
@@ -1054,8 +1055,6 @@ export async function loginWithGoogle(): Promise<UserAccount | void> {
     const userCredential = await signInWithPopup(authInstance, provider);
     const user = userCredential.user;
 
-    // ... resto de la lógica web igual
-
     // Check if user profile exists
     let profile = await getUserProfile(user.uid);
     
@@ -1069,7 +1068,7 @@ export async function loginWithGoogle(): Promise<UserAccount | void> {
         tenantId,
         email: user.email || '',
         nombre: user.displayName || 'Usuario Google',
-        role: 'administrador',
+        role: 'administrador', // New Business Owner is Admin
         status: 'activo',
         tortilleria: 'Mi Negocio',
         pin: Math.floor(1000 + Math.random() * 9000).toString(),
@@ -1098,7 +1097,7 @@ export async function loginWithGoogle(): Promise<UserAccount | void> {
  * Re-authenticate existing user with Google credentials
  * Used when a session requires re-validation or credentials refresh
  */
-export async function reauthenticateWithGoogle(): Promise<UserAccount> {
+export async function reauthenticateWithGoogle(): Promise<UserAccount | void> {
   const authInstance = getFirebaseAuth();
   const currentUser = authInstance.currentUser;
   
@@ -1202,8 +1201,7 @@ export async function fetchPlatformOverview(): Promise<PlatformOverview> {
     usersSnap.forEach((d) => {
       const data = d.data();
       const lastLoginAt = data.lastLoginAt || data.createdAt;
-      let lastLoginTime = 0;
-      if (lastLoginAt) {
+      let lastLoginTime = 0;      if (lastLoginAt) {
         lastLoginTime = new Date(lastLoginAt).getTime();
       }
 

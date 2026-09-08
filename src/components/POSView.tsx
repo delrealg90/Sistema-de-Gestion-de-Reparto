@@ -454,20 +454,22 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
           </button>
         </div>
 
-        {/* RECENT SALES */}
-        <div className="hidden sm:block bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-xs overflow-hidden">
-          <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
-            <Clock className="w-4 h-4" />
-            <span>Ventas Recientes del Turno</span>
-          </h3>
-          <div className="space-y-3 max-h-[200px] overflow-y-auto pr-1 custom-scrollbar">
-            {ventasHoy.length > 0 ? (
-              ventasHoy.map((v) => <RecentSaleItem key={v.id} sale={v} />)
-            ) : (
-              <div className="py-8 text-center text-slate-400 text-xs italic">Aún no hay ventas registradas hoy.</div>
-            )}
+        {/* RECENT SALES (OWNER/ADMIN ONLY) */}
+        {user?.role === 'administrador' && (
+          <div className="hidden sm:block bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-xs overflow-hidden">
+            <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+              <Clock className="w-4 h-4" />
+              <span>Ventas Recientes del Turno</span>
+            </h3>
+            <div className="space-y-3 max-h-[200px] overflow-y-auto pr-1 custom-scrollbar">
+              {ventasHoy.length > 0 ? (
+                ventasHoy.map((v) => <RecentSaleItem key={v.id} sale={v} />)
+              ) : (
+                <div className="py-8 text-center text-slate-400 text-xs italic">Aún no hay ventas registradas hoy.</div>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* RIGHT: CART & TOTALS */}

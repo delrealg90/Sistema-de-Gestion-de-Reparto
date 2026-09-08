@@ -14,7 +14,7 @@ import {
   SyncOperation 
 } from '../types';
 
-const STORAGE_KEYS = {
+export const STORAGE_KEYS = {
   TIENDAS: 'tortilla_reparto_tiendas',
   REPARTOS: 'tortilla_reparto_historial',
   CONFIG: 'tortilla_reparto_config',
@@ -31,11 +31,18 @@ const STORAGE_KEYS = {
 };
 
 // In-memory cache to reduce JSON.parse overhead during tight UI loops
+// IMPORTANT: This cache is transient and lost on page refresh.
 const memoryCache: Record<string, any> = {};
 
+/**
+ * Generates a unique key for a tenant to ensure data isolation.
+ */
 export function getScopedKey(key: string, tenantId?: string): string {
-  if (!tenantId || tenantId === 'legacy') return key;
-  return `t_${tenantId}_${key}`;
+  if (!tenantId || tenantId === 'legacy' || tenantId === 'undefined' || tenantId === 'null') return key;
+  // If the key is already scoped (contains the prefix), don't scope it again
+  const prefix = `t_${tenantId}_`;
+  if (key.startsWith(prefix)) return key;
+  return `${prefix}${key}`;
 }
 
 export const DEFAULT_CONFIG: ConfigGeneral = {
@@ -61,123 +68,520 @@ export function getLocalDateString(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Ensures basic structure exists in localStorage for a given tenant.
+ */
 export function initializeStorage(tenantId?: string) {
-  // Legacy purge logic
+  const effectiveTenantId = tenantId || 'tenant_default';
   const PURGE_KEY = 'reparto_database_v5_clean_ready';
+
   if (!localStorage.getItem(PURGE_KEY)) {
-    const user = localStorage.getItem('t_control_logged_user');
-    const accounts = localStorage.getItem('t_control_accounts');
-    const darkMode = localStorage.getItem('reparto_dark_mode');
-    localStorage.clear();
-    // Clear cache too
-    Object.keys(memoryCache).forEach(k => delete memoryCache[k]);
-    if (user) localStorage.setItem('t_control_logged_user', user);
-    if (accounts) localStorage.setItem('t_control_accounts', accounts);
-    if (darkMode) localStorage.setItem('reparto_dark_mode', darkMode);
-    localStorage.setItem(PURGE_KEY, 'true');
+    try {
+      const user = localStorage.getItem('t_control_logged_user');
+      const accounts = localStorage.getItem('t_control_accounts');
+      const darkMode = localStorage.getItem('reparto_dark_mode');
+      localStorage.clear();
+      // Clear cache too
+      Object.keys(memoryCache).forEach(k => delete memoryCache[k]);
+      if (user) localStorage.setItem('t_control_logged_user', user);
+      if (accounts) localStorage.setItem('t_control_accounts', accounts);
+      if (darkMode) localStorage.setItem('reparto_dark_mode', darkMode);
+      localStorage.setItem(PURGE_KEY, 'true');
+    } catch (e) {
+      console.error('Storage purge error:', e);
+    }
   }
 
-  const scopedConfigKey = getScopedKey(STORAGE_KEYS.CONFIG, tenantId);
-  const scopedTiendasKey = getScopedKey(STORAGE_KEYS.TIENDAS, tenantId);
-  const scopedRepartosKey = getScopedKey(STORAGE_KEYS.REPARTOS, tenantId);
+  const scopedConfigKey = getScopedKey(STORAGE_KEYS.CONFIG, effectiveTenantId);
+  const scopedTiendasKey = getScopedKey(STORAGE_KEYS.TIENDAS, effectiveTenantId);
+  const scopedRepartosKey = getScopedKey(STORAGE_KEYS.REPARTOS, effectiveTenantId);
 
-  if (!localStorage.getItem(scopedConfigKey)) {
-    localStorage.setItem(scopedConfigKey, JSON.stringify(DEFAULT_CONFIG));
-  }
-  if (!localStorage.getItem(scopedTiendasKey)) {
-    localStorage.setItem(scopedTiendasKey, JSON.stringify(DEFAULT_TIENDAS));
-  }
-  if (!localStorage.getItem(scopedRepartosKey)) {
-    localStorage.setItem(scopedRepartosKey, JSON.stringify([]));
+  try {
+    if (!localStorage.getItem(scopedConfigKey)) {
+      localStorage.setItem(scopedConfigKey, JSON.stringify(DEFAULT_CONFIG));
+    }
+    if (!localStorage.getItem(scopedTiendasKey)) {
+      localStorage.setItem(scopedTiendasKey, JSON.stringify(DEFAULT_TIENDAS));
+    }
+    if (!localStorage.getItem(scopedRepartosKey)) {
+      localStorage.setItem(scopedRepartosKey, JSON.stringify([]));
+    }
+  } catch (e) {
+    console.error('Storage initialization error:', e);
   }
 }
 
+/**
+ * Retrieves configuration with multi-layer fallback.
+ */
 export function getConfig(tenantId?: string): ConfigGeneral {
-  const key = getScopedKey(STORAGE_KEYS.CONFIG, tenantId);
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.CONFIG, effectiveTenantId);
+
   if (memoryCache[key]) return memoryCache[key];
 
-  const raw = localStorage.getItem(key);
-  if (!raw) {
-    initializeStorage(tenantId);
-    const retry = localStorage.getItem(key);
-    const parsed = JSON.parse(retry!);
-    memoryCache[key] = parsed;
-    return parsed;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && parsed.nombreTortilleria) {
+        memoryCache[key] = parsed;
+        return parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('Config parse error, falling back to default:', e);
   }
-  const parsed = JSON.parse(raw);
-  memoryCache[key] = parsed;
-  return parsed;
+
+  initializeStorage(effectiveTenantId);
+  memoryCache[key] = DEFAULT_CONFIG;
+  return DEFAULT_CONFIG;
 }
 
 export function saveConfig(config: ConfigGeneral, tenantId?: string): void {
-  const key = getScopedKey(STORAGE_KEYS.CONFIG, tenantId);
-  localStorage.setItem(key, JSON.stringify(config));
-  memoryCache[key] = config;
+  if (!config) return;
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.CONFIG, effectiveTenantId);
+  try {
+    localStorage.setItem(key, JSON.stringify(config));
+    memoryCache[key] = config;
+  } catch (e) {
+    console.error('Error saving config:', e);
+  }
 }
 
 export function getTiendas(tenantId?: string): Tienda[] {
-  const key = getScopedKey(STORAGE_KEYS.TIENDAS, tenantId);
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.TIENDAS, effectiveTenantId);
   if (memoryCache[key]) return memoryCache[key];
 
-  const raw = localStorage.getItem(key);
-  if (!raw) {
-    initializeStorage(tenantId);
-    const retry = localStorage.getItem(key);
-    const parsed = JSON.parse(retry!) as Tienda[];
-    memoryCache[key] = parsed;
-    return parsed;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Tienda[];
+      if (Array.isArray(parsed)) {
+        memoryCache[key] = parsed;
+        return parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('Tiendas parse error:', e);
   }
-  const parsed = JSON.parse(raw);
-  memoryCache[key] = parsed;
-  return parsed;
+
+  initializeStorage(effectiveTenantId);
+  memoryCache[key] = DEFAULT_TIENDAS;
+  return DEFAULT_TIENDAS;
 }
 
 export function saveTiendas(tiendas: Tienda[], tenantId?: string): void {
-  const key = getScopedKey(STORAGE_KEYS.TIENDAS, tenantId);
-  localStorage.setItem(key, JSON.stringify(tiendas));
-  memoryCache[key] = tiendas;
+  if (!Array.isArray(tiendas)) return;
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.TIENDAS, effectiveTenantId);
+  try {
+    localStorage.setItem(key, JSON.stringify(tiendas));
+    memoryCache[key] = tiendas;
+  } catch (e) {
+    console.error('Error saving tiendas:', e);
+  }
 }
 
 export function getRepartos(tenantId?: string): RepartoDia[] {
-  const key = getScopedKey(STORAGE_KEYS.REPARTOS, tenantId);
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.REPARTOS, effectiveTenantId);
   if (memoryCache[key]) return memoryCache[key];
 
-  const raw = localStorage.getItem(key);
-  if (!raw) {
-    initializeStorage(tenantId);
-    const retry = localStorage.getItem(key);
-    const parsed = JSON.parse(retry || '[]') as RepartoDia[];
-    memoryCache[key] = parsed;
-    return parsed;
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw) as RepartoDia[];
+      if (Array.isArray(parsed)) {
+        memoryCache[key] = parsed;
+        return parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('Repartos parse error:', e);
   }
-  const parsed = JSON.parse(raw);
-  memoryCache[key] = parsed;
-  return parsed;
+
+  initializeStorage(effectiveTenantId);
+  memoryCache[key] = [];
+  return [];
 }
 
 export function saveRepartos(repartos: RepartoDia[], tenantId?: string): void {
-  const key = getScopedKey(STORAGE_KEYS.REPARTOS, tenantId);
-  localStorage.setItem(key, JSON.stringify(repartos));
-  memoryCache[key] = repartos;
+  if (!Array.isArray(repartos)) return;
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.REPARTOS, effectiveTenantId);
+  try {
+    localStorage.setItem(key, JSON.stringify(repartos));
+    memoryCache[key] = repartos;
+  } catch (e) {
+    console.error('Error saving repartos:', e);
+  }
 }
 
 export function getRepartoActualId(tenantId?: string): string | null {
-  const key = getScopedKey(STORAGE_KEYS.REPARTO_ACTUAL_ID, tenantId);
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.REPARTO_ACTUAL_ID, effectiveTenantId);
   return localStorage.getItem(key);
 }
 
 export function setRepartoActualId(id: string | null, tenantId?: string): void {
-  const key = getScopedKey(STORAGE_KEYS.REPARTO_ACTUAL_ID, tenantId);
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.REPARTO_ACTUAL_ID, effectiveTenantId);
   if (id === null) {
     localStorage.removeItem(key);
+    delete memoryCache[key];
   } else {
     localStorage.setItem(key, id);
+    memoryCache[key] = id;
   }
+}
+
+// =========================================================================
+// POS Mostrador Helpers
+// =========================================================================
+
+export function getPOSSales(tenantId?: string): POSVentaDirecta[] {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.POS_SALES, effectiveTenantId);
+  if (memoryCache[key]) return memoryCache[key];
+
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) {
+      memoryCache[key] = parsed;
+      return parsed;
+    }
+  } catch (e) {
+    console.warn('Error reading POS sales:', e);
+  }
+  return [];
+}
+
+export function savePOSSales(sales: POSVentaDirecta[], tenantId?: string): void {
+  if (!Array.isArray(sales)) return;
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.POS_SALES, effectiveTenantId);
+  try {
+    localStorage.setItem(key, JSON.stringify(sales));
+    memoryCache[key] = sales;
+  } catch (e) {
+    console.error('Error saving POS sales:', e);
+  }
+}
+
+/**
+ * Registers a production log entry in local storage.
+ */
+export function getProduccionLogs(tenantId?: string): any[] {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.PRODUCCION_LOG, effectiveTenantId);
+  if (memoryCache[key]) return memoryCache[key];
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    memoryCache[key] = parsed;
+    return parsed;
+  } catch { return []; }
+}
+
+export function saveProduccionLogs(logs: any[], tenantId?: string): void {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.PRODUCCION_LOG, effectiveTenantId);
+  localStorage.setItem(key, JSON.stringify(logs));
+  memoryCache[key] = logs;
+}
+
+/**
+ * Registers a purchase entry in local storage.
+ */
+export function getCompras(tenantId?: string): any[] {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.COMPRAS, effectiveTenantId);
+  if (memoryCache[key]) return memoryCache[key];
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    memoryCache[key] = parsed;
+    return parsed;
+  } catch { return []; }
+}
+
+export function saveCompras(compras: any[], tenantId?: string): void {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.COMPRAS, effectiveTenantId);
+  localStorage.setItem(key, JSON.stringify(compras));
+  memoryCache[key] = compras;
+}
+
+// -------------------------------------------------------------------------
+// Sync Queue
+// -------------------------------------------------------------------------
+
+export function getSyncQueue(tenantId?: string): SyncOperation[] {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.SYNC_QUEUE, effectiveTenantId);
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    console.warn('Error reading sync queue:', e);
+    return [];
+  }
+}
+
+export function saveSyncQueue(queue: SyncOperation[], tenantId?: string): void {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.SYNC_QUEUE, effectiveTenantId);
+  localStorage.setItem(key, JSON.stringify(queue));
+}
+
+export function enqueueSyncOperation(
+  op: Omit<SyncOperation, 'operationId' | 'createdAt' | 'status' | 'attempts'>,
+  tenantId?: string
+): SyncOperation {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const queue = getSyncQueue(effectiveTenantId);
+  const existing = queue.find(item => item.entity === op.entity && item.entityId === op.entityId);
+  if (existing) return existing;
+
+  const newOp: SyncOperation = {
+    operationId: `sync_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+    createdAt: new Date().toISOString(),
+    status: 'PENDIENTE',
+    attempts: 0,
+    ...op
+  };
+
+  saveSyncQueue([...queue, newOp], effectiveTenantId);
+  return newOp;
+}
+
+export function updateSyncOperation(
+  operationId: string,
+  updates: Partial<SyncOperation>,
+  tenantId?: string
+): void {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const queue = getSyncQueue(effectiveTenantId);
+  const updatedQueue = queue.map(item => item.operationId === operationId ? { ...item, ...updates } : item);
+  saveSyncQueue(updatedQueue, effectiveTenantId);
+}
+
+// -------------------------------------------------------------------------
+// Inventario Mostrador: Movimientos e Idempotencia por ventaId
+// -------------------------------------------------------------------------
+
+export function getInventoryMovements(tenantId?: string): MovimientoInventario[] {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.INVENTORY_MOVEMENTS, effectiveTenantId);
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    console.warn('Error reading inventory movements:', e);
+    return [];
+  }
+}
+
+export function saveInventoryMovements(movements: MovimientoInventario[], tenantId?: string): void {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.INVENTORY_MOVEMENTS, effectiveTenantId);
+  localStorage.setItem(key, JSON.stringify(movements));
+}
+
+export function getStockMostrador(tenantId?: string): Record<string, number> {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.STOCK_MOSTRADOR, effectiveTenantId);
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : { tortilla: 100, masa: 50, totopos: 50, salsas: 50, frijol: 50 };
+  } catch (e) {
+    return { tortilla: 100, masa: 50, totopos: 50, salsas: 50, frijol: 50 };
+  }
+}
+
+export function saveStockMostrador(stock: Record<string, number>, tenantId?: string): void {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.STOCK_MOSTRADOR, effectiveTenantId);
+  localStorage.setItem(key, JSON.stringify(stock));
+}
+
+/**
+ * Registra movimientos de inventario asociados a una venta POS.
+ * IDEMPOTENTE: Si ya existen movimientos para ventaId, jamás los duplica.
+ */
+export function recordInventoryMovementsForSale(
+  sale: POSVentaDirecta,
+  tenantId?: string
+): MovimientoInventario[] {
+  const effectiveTenantId = tenantId || sale.tenantId || 'tenant_default';
+  const existingMovements = getInventoryMovements(effectiveTenantId);
+  
+  if (existingMovements.some(m => m.ventaId === sale.id)) {
+    return existingMovements.filter(m => m.ventaId === sale.id);
+  }
+
+  const now = new Date().toISOString();
+  const newMovements: MovimientoInventario[] = [];
+
+  const addMov = (prodId: string, name: string, qty: number, unit: 'kg' | 'paquetes' | 'piezas') => {
+    if (qty <= 0) return;
+    newMovements.push({
+      id: `mov_inv_${sale.id}_${prodId}`,
+      tenantId: effectiveTenantId,
+      ventaId: sale.id,
+      fecha: sale.fechaCompleta || now,
+      productoId: prodId,
+      productoNombre: name,
+      cantidad: qty,
+      unidad: unit,
+      tipo: 'VENTA_POS',
+      createdAt: now
+    });
+  };
+
+  addMov('tortilla', 'Tortilla (Kg y Medios)', sale.totalKgTortilla || 0, 'kg');
+  addMov('masa', 'Masa de Maíz', sale.totalKgMasa || 0, 'kg');
+  addMov('totopos', 'Totopos Bolsa', sale.totalTotopos || 0, 'paquetes');
+  addMov('salsas', 'Salsas Caseras', sale.totalSalsas || 0, 'piezas');
+  addMov('frijol', 'Frijol Cocido', sale.totalFrijol || 0, 'piezas');
+
+  if (newMovements.length > 0) {
+    saveInventoryMovements([...newMovements, ...existingMovements], effectiveTenantId);
+    const stock = getStockMostrador(effectiveTenantId);
+    if (sale.totalKgTortilla && sale.totalKgTortilla > 0) stock.tortilla = Math.max(0, Number((stock.tortilla - sale.totalKgTortilla).toFixed(3)));
+    if (sale.totalKgMasa && sale.totalKgMasa > 0) stock.masa = Math.max(0, Number((stock.masa - sale.totalKgMasa).toFixed(3)));
+    if (sale.totalTotopos && sale.totalTotopos > 0) stock.totopos = Math.max(0, stock.totopos - sale.totalTotopos);
+    if (sale.totalSalsas && sale.totalSalsas > 0) stock.salsas = Math.max(0, stock.salsas - sale.totalSalsas);
+    if (sale.totalFrijol && sale.totalFrijol > 0) stock.frijol = Math.max(0, stock.frijol - sale.totalFrijol);
+    saveStockMostrador(stock, effectiveTenantId);
+  }
+
+  return newMovements;
+}
+
+// -------------------------------------------------------------------------
+// Caja y Ledger de Transacciones
+// -------------------------------------------------------------------------
+
+export function getCashTransactions(tenantId?: string): MovimientoCaja[] {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.CASH_TRANSACTIONS, effectiveTenantId);
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    console.warn('Error reading cash transactions:', e);
+    return [];
+  }
+}
+
+export function saveCashTransactions(transactions: MovimientoCaja[], tenantId?: string): void {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.CASH_TRANSACTIONS, effectiveTenantId);
+  localStorage.setItem(key, JSON.stringify(transactions));
+}
+
+/**
+ * Registra un movimiento de caja asociado a una venta POS.
+ * IDEMPOTENTE: Si ya existe un movimiento de caja para ventaId, jamás lo duplica.
+ */
+export function recordCashTransactionForSale(
+  sale: POSVentaDirecta,
+  tenantId?: string
+): MovimientoCaja | null {
+  const effectiveTenantId = tenantId || sale.tenantId || 'tenant_default';
+  const existingTransactions = getCashTransactions(effectiveTenantId);
+  
+  if (existingTransactions.some(t => t.ventaId === sale.id)) {
+    return existingTransactions.find(t => t.ventaId === sale.id) || null;
+  }
+
+  const now = new Date().toISOString();
+  const newTx: MovimientoCaja = {
+    id: `tx_${sale.id}`,
+    tenantId: effectiveTenantId,
+    ventaId: sale.id,
+    fecha: sale.fechaCompleta || now,
+    tipo: 'VENTA_POS',
+    metodoPago: sale.metodoPago,
+    importe: sale.total,
+    usuario: sale.cajero,
+    usuarioUid: sale.cajeroUid,
+    createdAt: now
+  };
+
+  saveCashTransactions([newTx, ...existingTransactions], effectiveTenantId);
+  return newTx;
+}
+
+// -------------------------------------------------------------------------
+// Sincronización Descendente Multi-Dispositivo & Proyección Idempotente
+// -------------------------------------------------------------------------
+
+/**
+ * Aplica una venta POS sincronizada desde Firestore de forma 100% idempotente:
+ */
+export function applySyncedPOSVentaLocally(
+  sale: POSVentaDirecta,
+  tenantId?: string
+): { isNew: boolean; venta: POSVentaDirecta } {
+  const effectiveTenantId = tenantId || sale.tenantId || 'tenant_default';
+  const currentSales = getPOSSales(effectiveTenantId);
+  const existingIdx = currentSales.findIndex(s => s.id === sale.id);
+  const isNew = existingIdx === -1;
+
+  if (isNew) {
+    savePOSSales([{ ...sale, synced: true, syncStatus: 'SINCRONIZADA' }, ...currentSales], effectiveTenantId);
+  } else {
+    currentSales[existingIdx] = { ...currentSales[existingIdx], ...sale, synced: true, syncStatus: 'SINCRONIZADA' };
+    savePOSSales(currentSales, effectiveTenantId);
+  }
+
+  recordCashTransactionForSale(sale, effectiveTenantId);
+  recordInventoryMovementsForSale(sale, effectiveTenantId);
+
+  return { isNew, venta: sale };
+}
+
+/**
+ * Sincroniza un lote de ventas remotas desde Firestore:
+ */
+export function syncRemotePOSVentasLocally(
+  remoteVentas: POSVentaDirecta[],
+  tenantId?: string
+): { updatedSales: POSVentaDirecta[]; newCount: number } {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  if (!remoteVentas || remoteVentas.length === 0) {
+    return { updatedSales: getPOSSales(effectiveTenantId), newCount: 0 };
+  }
+
+  const currentSales = getPOSSales(effectiveTenantId);
+  const salesMap = new Map<string, POSVentaDirecta>();
+  for (const s of currentSales) salesMap.set(s.id, s);
+
+  let newCount = 0;
+  for (const remoteSale of remoteVentas) {
+    if (!salesMap.has(remoteSale.id)) newCount++;
+    salesMap.set(remoteSale.id, { ...(salesMap.get(remoteSale.id) || {}), ...remoteSale, synced: true, syncStatus: 'SINCRONIZADA' });
+    recordCashTransactionForSale(remoteSale, effectiveTenantId);
+    recordInventoryMovementsForSale(remoteSale, effectiveTenantId);
+  }
+
+  const mergedSales = Array.from(salesMap.values()).sort(
+    (a, b) => new Date(b.fechaCompleta || b.createdAt).getTime() - new Date(a.fechaCompleta || a.createdAt).getTime()
+  );
+
+  savePOSSales(mergedSales, effectiveTenantId);
+  return { updatedSales: mergedSales, newCount };
 }
 
 // Generate dynamic formula or raw financial calculations for a single store row
 export function calcularTotalesFila(
-  fila: FilaReparto, 
+  fila: FilaReparto,
   precioFrijol: number = 18.00,
   precioTotopos: number = 30.00,
   precioSalsas: number = 20.00,
@@ -192,21 +596,20 @@ export function calcularTotalesFila(
     ? fila.precioMasaHistorico
     : (precioMasa || 18.00);
 
-  // Frijol neto a cobrar: entregado menos devolución / merma de frijol
   const frijolNeto = Math.max(0, (fila.frijol || 0) - (fila.mermaFrijol || 0));
 
   const totalVenta = parseFloat((
-    (kgNetos * (fila.precioBaseHistorico || 0)) + 
+    (kgNetos * (fila.precioBaseHistorico || 0)) +
     ((fila.kgMasa || 0) * precioMasaEfectivo) +
-    (frijolNeto * precioFrijolEfectivo) + 
-    ((fila.totopos || 0) * (precioTotopos || 30.00)) + 
-    ((fila.salsas || 0) * (precioSalsas || 20.00)) + 
+    (frijolNeto * precioFrijolEfectivo) +
+    ((fila.totopos || 0) * (precioTotopos || 30.00)) +
+    ((fila.salsas || 0) * (precioSalsas || 20.00)) +
     (fila.otros || 0)
   ).toFixed(2));
-  
+
   const pago = fila.pago || 0;
   const deudor = parseFloat(Math.max(0, totalVenta - pago).toFixed(2));
-  
+
   let estado: 'PAGADO' | 'DEBE' | 'PARCIAL' = 'PAGADO';
   if (pago === 0 && totalVenta > 0) {
     estado = 'DEBE';
@@ -214,18 +617,12 @@ export function calcularTotalesFila(
     estado = 'PARCIAL';
   }
 
-  return {
-    kgNetos,
-    totalVenta,
-    pagoSugerido: totalVenta,
-    deudor,
-    estado
-  };
+  return { kgNetos, totalVenta, pagoSugerido: totalVenta, deudor, estado };
 }
 
 // Recalculates total values for the entire Delivery day
 export function calcularTotalesDia(
-  reparto: RepartoDia, 
+  reparto: RepartoDia,
   precioFrijol: number,
   precioTotopos: number = 30.00,
   precioSalsas: number = 20.00,
@@ -256,11 +653,11 @@ export function calcularTotalesDia(
   };
 }
 
-// Initiate a brand new delivery sheet (usually copy of stores or blank sheet)
+// Initiate a brand new delivery sheet
 export function iniciarNuevoReparto(
-  fecha: string, 
-  repartidor: string, 
-  ruta: string, 
+  fecha: string,
+  repartidor: string,
+  ruta: string,
   tiendas: Tienda[],
   config: ConfigGeneral
 ): RepartoDia {
@@ -286,7 +683,7 @@ export function iniciarNuevoReparto(
       pagoManual: false
     }));
 
-  const nuevo: RepartoDia = {
+  return {
     id: `reparto-${fecha}-${Date.now()}`,
     fecha,
     repartidor,
@@ -301,25 +698,28 @@ export function iniciarNuevoReparto(
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
-
-  return nuevo;
 }
 
 // Clears all past deliveries, pending route closures, POS caja sales, and operational logs while strictly preserving tiendas, config, and user session
 export function limpiarHistorialOperativo(tenantId?: string): void {
-  // Clear active and history repartos
   setRepartoActualId(null, tenantId);
   saveRepartos([], tenantId);
-  
-  // Clear other operational logs & cajas
-  // Note: These keys could also be scoped in a future sub-phase
-  localStorage.removeItem('t_control_pos_sales');
-  localStorage.removeItem('t_control_produccion_log');
-  localStorage.removeItem('t_control_compras');
-  localStorage.removeItem('t_control_audit_logs');
-  localStorage.removeItem('t_control_timeline_events');
-  localStorage.removeItem('reparto_ultimo_cierre');
-  localStorage.removeItem('reparto_modo_lectura');
+
+  const keysToClear = [
+    't_control_pos_sales',
+    't_control_produccion_log',
+    't_control_compras',
+    't_control_audit_logs',
+    't_control_timeline_events',
+    'reparto_ultimo_cierre',
+    'reparto_modo_lectura'
+  ];
+
+  keysToClear.forEach(baseKey => {
+    const key = getScopedKey(baseKey, tenantId);
+    localStorage.removeItem(key);
+    delete memoryCache[key];
+  });
 }
 
 // Clears absolutely everything: all stores/clients, delivery history, active delivery, POS caja sales, and resets config to clean state
@@ -334,16 +734,22 @@ export function limpiarTodoDeFabrica(tenantId?: string, nuevoNombreTortilleria?:
   saveTiendas([], tenantId);
   saveConfig(cleanConfig, tenantId);
 
-  // Clear operational modules, cajas & historical registries
-  localStorage.removeItem('t_control_pos_sales');
-  localStorage.removeItem('t_control_produccion_log');
-  localStorage.removeItem('t_control_compras');
-  localStorage.removeItem('t_control_audit_logs');
-  localStorage.removeItem('t_control_timeline_events');
-  localStorage.removeItem('reparto_ultimo_cierre');
-  localStorage.removeItem('reparto_modo_lectura');
+  const keysToClear = [
+    't_control_pos_sales',
+    't_control_produccion_log',
+    't_control_compras',
+    't_control_audit_logs',
+    't_control_timeline_events',
+    'reparto_ultimo_cierre',
+    'reparto_modo_lectura'
+  ];
 
-  // Update tortilleria name in logged-in user profile if exists
+  keysToClear.forEach(baseKey => {
+    const key = getScopedKey(baseKey, tenantId);
+    localStorage.removeItem(key);
+    delete memoryCache[key];
+  });
+
   const userStr = localStorage.getItem('t_control_logged_user');
   if (userStr) {
     try {
@@ -356,364 +762,4 @@ export function limpiarTodoDeFabrica(tenantId?: string, nuevoNombreTortilleria?:
   }
 
   return cleanConfig;
-}
-
-// =========================================================================
-// POS Mostrador: Persistencia Local Scoped, Inventario y Movimientos de Caja
-// =========================================================================
-
-export function getPOSSales(tenantId?: string): POSVentaDirecta[] {
-  const key = getScopedKey(STORAGE_KEYS.POS_SALES, tenantId);
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    console.warn('Error reading POS sales from storage:', e);
-    return [];
-  }
-}
-
-export function savePOSSales(sales: POSVentaDirecta[], tenantId?: string): void {
-  const key = getScopedKey(STORAGE_KEYS.POS_SALES, tenantId);
-  localStorage.setItem(key, JSON.stringify(sales));
-}
-
-// -------------------------------------------------------------------------
-// Sync Queue: Cola de operaciones de sincronización offline-first
-// -------------------------------------------------------------------------
-
-export function getSyncQueue(tenantId?: string): SyncOperation[] {
-  const key = getScopedKey(STORAGE_KEYS.SYNC_QUEUE, tenantId);
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    console.warn('Error reading sync queue:', e);
-    return [];
-  }
-}
-
-export function saveSyncQueue(queue: SyncOperation[], tenantId?: string): void {
-  const key = getScopedKey(STORAGE_KEYS.SYNC_QUEUE, tenantId);
-  localStorage.setItem(key, JSON.stringify(queue));
-}
-
-export function enqueueSyncOperation(
-  op: Omit<SyncOperation, 'operationId' | 'createdAt' | 'status' | 'attempts'>,
-  tenantId?: string
-): SyncOperation {
-  const queue = getSyncQueue(tenantId);
-  // Idempotencia estricta de cola: verificar si ya existe una operación para la entidad
-  const existing = queue.find(
-    item => item.entity === op.entity && item.entityId === op.entityId
-  );
-  if (existing) {
-    return existing;
-  }
-
-  const newOp: SyncOperation = {
-    operationId: `sync_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-    createdAt: new Date().toISOString(),
-    status: 'PENDIENTE',
-    attempts: 0,
-    ...op
-  };
-
-  saveSyncQueue([...queue, newOp], tenantId);
-  return newOp;
-}
-
-export function updateSyncOperation(
-  operationId: string,
-  updates: Partial<SyncOperation>,
-  tenantId?: string
-): void {
-  const queue = getSyncQueue(tenantId);
-  const updatedQueue = queue.map(item => {
-    if (item.operationId === operationId) {
-      return { ...item, ...updates };
-    }
-    return item;
-  });
-  saveSyncQueue(updatedQueue, tenantId);
-}
-
-// -------------------------------------------------------------------------
-// Inventario Mostrador: Movimientos e Idempotencia por ventaId
-// -------------------------------------------------------------------------
-
-export function getInventoryMovements(tenantId?: string): MovimientoInventario[] {
-  const key = getScopedKey(STORAGE_KEYS.INVENTORY_MOVEMENTS, tenantId);
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    console.warn('Error reading inventory movements:', e);
-    return [];
-  }
-}
-
-export function saveInventoryMovements(movements: MovimientoInventario[], tenantId?: string): void {
-  const key = getScopedKey(STORAGE_KEYS.INVENTORY_MOVEMENTS, tenantId);
-  localStorage.setItem(key, JSON.stringify(movements));
-}
-
-export function getStockMostrador(tenantId?: string): Record<string, number> {
-  const key = getScopedKey(STORAGE_KEYS.STOCK_MOSTRADOR, tenantId);
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : { tortilla: 100, masa: 50, totopos: 50, salsas: 50, frijol: 50 };
-  } catch (e) {
-    return { tortilla: 100, masa: 50, totopos: 50, salsas: 50, frijol: 50 };
-  }
-}
-
-export function saveStockMostrador(stock: Record<string, number>, tenantId?: string): void {
-  const key = getScopedKey(STORAGE_KEYS.STOCK_MOSTRADOR, tenantId);
-  localStorage.setItem(key, JSON.stringify(stock));
-}
-
-/**
- * Registra movimientos de inventario asociados a una venta POS.
- * IDEMPOTENTE: Si ya existen movimientos para ventaId, jamás los duplica.
- */
-export function recordInventoryMovementsForSale(
-  sale: POSVentaDirecta,
-  tenantId?: string
-): MovimientoInventario[] {
-  const existingMovements = getInventoryMovements(tenantId);
-  
-  // Idempotency check: ¿Esta venta ya descontó inventario previamente?
-  const alreadyRecorded = existingMovements.some(m => m.ventaId === sale.id);
-  if (alreadyRecorded) {
-    return existingMovements.filter(m => m.ventaId === sale.id);
-  }
-
-  const now = new Date().toISOString();
-  const newMovements: MovimientoInventario[] = [];
-
-  if (sale.totalKgTortilla > 0) {
-    newMovements.push({
-      id: `mov_inv_${sale.id}_tortilla`,
-      tenantId: sale.tenantId || tenantId || 'general',
-      ventaId: sale.id,
-      fecha: sale.fechaCompleta || now,
-      productoId: 'tortilla',
-      productoNombre: 'Tortilla (Kg y Medios)',
-      cantidad: sale.totalKgTortilla,
-      unidad: 'kg',
-      tipo: 'VENTA_POS',
-      createdAt: now
-    });
-  }
-
-  if (sale.totalKgMasa > 0) {
-    newMovements.push({
-      id: `mov_inv_${sale.id}_masa`,
-      tenantId: sale.tenantId || tenantId || 'general',
-      ventaId: sale.id,
-      fecha: sale.fechaCompleta || now,
-      productoId: 'masa',
-      productoNombre: 'Masa de Maíz',
-      cantidad: sale.totalKgMasa,
-      unidad: 'kg',
-      tipo: 'VENTA_POS',
-      createdAt: now
-    });
-  }
-
-  if (sale.totalTotopos > 0) {
-    newMovements.push({
-      id: `mov_inv_${sale.id}_totopos`,
-      tenantId: sale.tenantId || tenantId || 'general',
-      ventaId: sale.id,
-      fecha: sale.fechaCompleta || now,
-      productoId: 'totopos',
-      productoNombre: 'Totopos Bolsa',
-      cantidad: sale.totalTotopos,
-      unidad: 'paquetes',
-      tipo: 'VENTA_POS',
-      createdAt: now
-    });
-  }
-
-  if (sale.totalSalsas > 0) {
-    newMovements.push({
-      id: `mov_inv_${sale.id}_salsas`,
-      tenantId: sale.tenantId || tenantId || 'general',
-      ventaId: sale.id,
-      fecha: sale.fechaCompleta || now,
-      productoId: 'salsas',
-      productoNombre: 'Salsas Caseras',
-      cantidad: sale.totalSalsas,
-      unidad: 'piezas',
-      tipo: 'VENTA_POS',
-      createdAt: now
-    });
-  }
-
-  if (sale.totalFrijol > 0) {
-    newMovements.push({
-      id: `mov_inv_${sale.id}_frijol`,
-      tenantId: sale.tenantId || tenantId || 'general',
-      ventaId: sale.id,
-      fecha: sale.fechaCompleta || now,
-      productoId: 'frijol',
-      productoNombre: 'Frijol Cocido',
-      cantidad: sale.totalFrijol,
-      unidad: 'piezas',
-      tipo: 'VENTA_POS',
-      createdAt: now
-    });
-  }
-
-  if (newMovements.length > 0) {
-    const updatedMovements = [...newMovements, ...existingMovements];
-    saveInventoryMovements(updatedMovements, tenantId);
-
-    // Actualizar stock proyectado de mostrador
-    const currentStock = getStockMostrador(tenantId);
-    if (sale.totalKgTortilla > 0) currentStock.tortilla = Math.max(0, Number((currentStock.tortilla - sale.totalKgTortilla).toFixed(3)));
-    if (sale.totalKgMasa > 0) currentStock.masa = Math.max(0, Number((currentStock.masa - sale.totalKgMasa).toFixed(3)));
-    if (sale.totalTotopos > 0) currentStock.totopos = Math.max(0, currentStock.totopos - sale.totalTotopos);
-    if (sale.totalSalsas > 0) currentStock.salsas = Math.max(0, currentStock.salsas - sale.totalSalsas);
-    if (sale.totalFrijol > 0) currentStock.frijol = Math.max(0, currentStock.frijol - sale.totalFrijol);
-    saveStockMostrador(currentStock, tenantId);
-  }
-
-  return newMovements;
-}
-
-// -------------------------------------------------------------------------
-// Caja y Ledger de Transacciones: Idempotencia por ventaId
-// -------------------------------------------------------------------------
-
-export function getCashTransactions(tenantId?: string): MovimientoCaja[] {
-  const key = getScopedKey(STORAGE_KEYS.CASH_TRANSACTIONS, tenantId);
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : [];
-  } catch (e) {
-    console.warn('Error reading cash transactions:', e);
-    return [];
-  }
-}
-
-export function saveCashTransactions(transactions: MovimientoCaja[], tenantId?: string): void {
-  const key = getScopedKey(STORAGE_KEYS.CASH_TRANSACTIONS, tenantId);
-  localStorage.setItem(key, JSON.stringify(transactions));
-}
-
-/**
- * Registra un movimiento de caja asociado a una venta POS.
- * IDEMPOTENTE: Si ya existe un movimiento de caja para ventaId, jamás lo duplica.
- */
-export function recordCashTransactionForSale(
-  sale: POSVentaDirecta,
-  tenantId?: string
-): MovimientoCaja | null {
-  const existingTransactions = getCashTransactions(tenantId);
-  
-  // Idempotency check: ¿Esta venta ya generó movimiento de caja?
-  const alreadyRecorded = existingTransactions.some(t => t.ventaId === sale.id);
-  if (alreadyRecorded) {
-    return existingTransactions.find(t => t.ventaId === sale.id) || null;
-  }
-
-  const now = new Date().toISOString();
-  const newTx: MovimientoCaja = {
-    id: `tx_${sale.id}`,
-    tenantId: sale.tenantId || tenantId || 'general',
-    ventaId: sale.id,
-    fecha: sale.fechaCompleta || now,
-    tipo: 'VENTA_POS',
-    metodoPago: sale.metodoPago,
-    importe: sale.total,
-    usuario: sale.cajero,
-    usuarioUid: sale.cajeroUid,
-    createdAt: now
-  };
-
-  saveCashTransactions([newTx, ...existingTransactions], tenantId);
-  return newTx;
-}
-
-// -------------------------------------------------------------------------
-// Sincronización Descendente Multi-Dispositivo & Proyección Idempotente
-// -------------------------------------------------------------------------
-
-/**
- * Aplica una venta POS sincronizada desde Firestore de forma 100% idempotente:
- * 1. Registra o actualiza la venta en el almacenamiento local sin duplicar venta.id
- * 2. Proyecta el movimiento de caja de manera idempotente (tx.ventaId === sale.id)
- * 3. Proyecta los movimientos de inventario y descuenta stock de manera idempotente (m.ventaId === sale.id)
- */
-export function applySyncedPOSVentaLocally(
-  sale: POSVentaDirecta,
-  tenantId?: string
-): { isNew: boolean; venta: POSVentaDirecta } {
-  const currentSales = getPOSSales(tenantId);
-  const existingIdx = currentSales.findIndex(s => s.id === sale.id);
-  const isNew = existingIdx === -1;
-
-  if (isNew) {
-    savePOSSales([{ ...sale, synced: true, syncStatus: 'SINCRONIZADA' }, ...currentSales], tenantId);
-  } else {
-    currentSales[existingIdx] = {
-      ...currentSales[existingIdx],
-      ...sale,
-      synced: true,
-      syncStatus: 'SINCRONIZADA'
-    };
-    savePOSSales(currentSales, tenantId);
-  }
-
-  // Proyecciones idempotentes (verifican internamente si la ventaId ya fue procesada)
-  recordCashTransactionForSale(sale, tenantId);
-  recordInventoryMovementsForSale(sale, tenantId);
-
-  return { isNew, venta: sale };
-}
-
-/**
- * Sincroniza un lote de ventas remotas desde Firestore:
- * Procesa cada venta de manera idempotente en la lista local, caja e inventario.
- */
-export function syncRemotePOSVentasLocally(
-  remoteVentas: POSVentaDirecta[],
-  tenantId?: string
-): { updatedSales: POSVentaDirecta[]; newCount: number } {
-  if (!remoteVentas || remoteVentas.length === 0) {
-    return { updatedSales: getPOSSales(tenantId), newCount: 0 };
-  }
-
-  const currentSales = getPOSSales(tenantId);
-  const salesMap = new Map<string, POSVentaDirecta>();
-  for (const s of currentSales) {
-    salesMap.set(s.id, s);
-  }
-
-  let newCount = 0;
-  for (const remoteSale of remoteVentas) {
-    if (!salesMap.has(remoteSale.id)) {
-      newCount++;
-    }
-    salesMap.set(remoteSale.id, {
-      ...(salesMap.get(remoteSale.id) || {}),
-      ...remoteSale,
-      synced: true,
-      syncStatus: 'SINCRONIZADA'
-    });
-
-    // Proyecciones idempotentes
-    recordCashTransactionForSale(remoteSale, tenantId);
-    recordInventoryMovementsForSale(remoteSale, tenantId);
-  }
-
-  const mergedSales = Array.from(salesMap.values()).sort(
-    (a, b) => new Date(b.fechaCompleta || b.createdAt).getTime() - new Date(a.fechaCompleta || a.createdAt).getTime()
-  );
-
-  savePOSSales(mergedSales, tenantId);
-  return { updatedSales: mergedSales, newCount };
 }
