@@ -49,7 +49,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { getAppShareUrl, getWhatsAppShareText } from '../utils/share';
-import { getTiendas, getRepartos, getConfig, saveTiendas, saveRepartos, saveConfig } from '../utils/storage';
+import { getTiendas, getRepartos, getConfig, saveTiendas, saveRepartos, saveConfig, getSyncQueue } from '../utils/storage';
 import { performDeepIntegrityCheck, reconcileIntegrityDifferences } from '../utils/integrity';
 import { 
   checkBiometryAvailability, 
@@ -127,6 +127,7 @@ export default function SettingsPanel({
   // --- INTEGRITY & SYSTEM STATE ---
   const [integrityReport, setIntegrityReport] = useState<DeepIntegrityReport | null>(null);
   const [isCheckingIntegrity, setIsCheckingIntegrity] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
   const [biometricEnabled, setBiometricEnabled] = useState(isBiometricUnlockEnabled());
   const [showAdminActionModal, setShowAdminActionModal] = useState<'CLEAR' | 'RESET' | 'LOGOUT' | null>(null);
 
@@ -475,20 +476,48 @@ export default function SettingsPanel({
               </div>
               <div>
                 <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">¿Estás seguro?</h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">Esta acción no se puede deshacer y afectará la base de datos de tu tortillería.</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
+                  {showAdminActionModal === 'RESET'
+                    ? 'Se eliminarán todos los datos locales (clientes, ventas, historial). Tu cuenta y datos en la nube NO serán eliminados.'
+                    : 'Esta acción no se puede deshacer y afectará la base de datos de tu tortillería.'}
+                </p>
+                {showAdminActionModal !== 'LOGOUT' && getSyncQueue(user?.tenantId).length > 0 && (
+                  <div className="mt-4 p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 rounded-xl flex items-start gap-2 text-left">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <p className="text-[10px] font-bold text-amber-800 dark:text-amber-300 uppercase leading-tight">
+                      Atención: Tienes operaciones pendientes de sincronización. Si continúas, los cambios no subidos a la nube se perderán permanentemente.
+                    </p>
+                  </div>
+                )}
               </div>
               <div className="flex gap-3">
                 <button onClick={() => setShowAdminActionModal(null)} className="flex-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-black py-4 rounded-2xl cursor-pointer">Cancelar</button>
                 <button
-                  onClick={() => {
-                    if (showAdminActionModal === 'LOGOUT' && onLogout) onLogout();
-                    if (showAdminActionModal === 'CLEAR' && onClearHistoryOnly) onClearHistoryOnly();
-                    if (showAdminActionModal === 'RESET') onClearAllData();
-                    setShowAdminActionModal(null);
+                  disabled={isResetting}
+                  onClick={async () => {
+                    setIsResetting(true);
+                    try {
+                      if (showAdminActionModal === 'LOGOUT' && onLogout) onLogout();
+                      if (showAdminActionModal === 'CLEAR' && onClearHistoryOnly) await onClearHistoryOnly();
+                      if (showAdminActionModal === 'RESET') await onClearAllData();
+                      showFeedback('Operación completada con éxito.');
+                    } catch (e) {
+                      showFeedback('Error al realizar la operación.', 'error');
+                    } finally {
+                      setIsResetting(false);
+                      setShowAdminActionModal(null);
+                    }
                   }}
-                  className="flex-1 bg-rose-600 text-white font-black py-4 rounded-2xl shadow-lg shadow-rose-900/20 cursor-pointer active:scale-95 transition-transform"
+                  className="flex-1 bg-rose-600 text-white font-black py-4 rounded-2xl shadow-lg shadow-rose-900/20 cursor-pointer active:scale-95 transition-transform disabled:opacity-50 flex items-center justify-center gap-2"
                 >
-                  Confirmar
+                  {isResetting ? (
+                    <>
+                      <RefreshCw className="w-5 h-5 animate-spin" />
+                      <span>Procesando...</span>
+                    </>
+                  ) : (
+                    <span>Confirmar</span>
+                  )}
                 </button>
               </div>
             </motion.div>

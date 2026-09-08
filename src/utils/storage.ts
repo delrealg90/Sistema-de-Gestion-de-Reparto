@@ -702,21 +702,27 @@ export function iniciarNuevoReparto(
 
 // Clears all past deliveries, pending route closures, POS caja sales, and operational logs while strictly preserving tiendas, config, and user session
 export function limpiarHistorialOperativo(tenantId?: string): void {
-  setRepartoActualId(null, tenantId);
-  saveRepartos([], tenantId);
+  const effectiveTenantId = tenantId || 'tenant_default';
+
+  setRepartoActualId(null, effectiveTenantId);
+  saveRepartos([], effectiveTenantId);
+  savePOSSales([], effectiveTenantId);
+  saveProduccionLogs([], effectiveTenantId);
+  saveCompras([], effectiveTenantId);
 
   const keysToClear = [
-    't_control_pos_sales',
-    't_control_produccion_log',
-    't_control_compras',
-    't_control_audit_logs',
-    't_control_timeline_events',
+    STORAGE_KEYS.SYNC_QUEUE,
+    STORAGE_KEYS.INVENTORY_MOVEMENTS,
+    STORAGE_KEYS.CASH_TRANSACTIONS,
+    STORAGE_KEYS.STOCK_MOSTRADOR,
+    STORAGE_KEYS.AUDIT_LOGS,
+    STORAGE_KEYS.TIMELINE,
     'reparto_ultimo_cierre',
     'reparto_modo_lectura'
   ];
 
   keysToClear.forEach(baseKey => {
-    const key = getScopedKey(baseKey, tenantId);
+    const key = getScopedKey(baseKey, effectiveTenantId);
     localStorage.removeItem(key);
     delete memoryCache[key];
   });
@@ -724,32 +730,20 @@ export function limpiarHistorialOperativo(tenantId?: string): void {
 
 // Clears absolutely everything: all stores/clients, delivery history, active delivery, POS caja sales, and resets config to clean state
 export function limpiarTodoDeFabrica(tenantId?: string, nuevoNombreTortilleria?: string): ConfigGeneral {
+  const effectiveTenantId = tenantId || 'tenant_default';
   const cleanConfig: ConfigGeneral = {
     ...DEFAULT_CONFIG,
     nombreTortilleria: nuevoNombreTortilleria?.trim() || 'Mi Tortillería'
   };
 
-  setRepartoActualId(null, tenantId);
-  saveRepartos([], tenantId);
-  saveTiendas([], tenantId);
-  saveConfig(cleanConfig, tenantId);
+  // 1. Clear operational history first
+  limpiarHistorialOperativo(effectiveTenantId);
 
-  const keysToClear = [
-    't_control_pos_sales',
-    't_control_produccion_log',
-    't_control_compras',
-    't_control_audit_logs',
-    't_control_timeline_events',
-    'reparto_ultimo_cierre',
-    'reparto_modo_lectura'
-  ];
+  // 2. Clear master data
+  saveTiendas([], effectiveTenantId);
+  saveConfig(cleanConfig, effectiveTenantId);
 
-  keysToClear.forEach(baseKey => {
-    const key = getScopedKey(baseKey, tenantId);
-    localStorage.removeItem(key);
-    delete memoryCache[key];
-  });
-
+  // 3. Update tortilleria name in logged-in user profile if exists (preserved identity)
   const userStr = localStorage.getItem('t_control_logged_user');
   if (userStr) {
     try {

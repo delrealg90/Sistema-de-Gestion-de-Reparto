@@ -496,7 +496,16 @@ export default function App() {
 
   const handleSaveConfig = (nCfg: ConfigGeneral) => { setConfig(nCfg); saveConfig(nCfg, user?.tenantId); if (user?.tenantId) updateFirebaseConfig(nCfg, user.tenantId, user.uid); };
   const handleClearHistoryOnly = async () => { limpiarHistorialOperativo(user?.tenantId); setRepartoActual(null); setRepartos([]); setPosSales([]); setProduccionLogs([]); setCompras([]); };
-  const handleClearAllData = async () => { const n = limpiarTodoDeFabrica(user?.tenantId, config?.nombreTortilleria); setRepartoActual(null); setRepartos([]); setTiendas([]); setConfig(n); };
+  const handleClearAllData = async () => {
+    const n = limpiarTodoDeFabrica(user?.tenantId, config?.nombreTortilleria);
+    setRepartoActual(null);
+    setRepartos([]);
+    setTiendas([]);
+    setPosSales([]);
+    setProduccionLogs([]);
+    setCompras([]);
+    setConfig(n);
+  };
 
   const handleForceSync = async () => {
     if (isForcingSync || !user?.tenantId) return;
