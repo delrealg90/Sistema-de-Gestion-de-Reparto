@@ -10,7 +10,7 @@ export default function WhatsAppButton() {
   const [showTooltip, setShowTooltip] = useState(false);
 
   // Soporte TControlPRO - México
-  const phoneNumber = "521234567890"; // TODO: Reemplazar por el número real de soporte
+  const phoneNumber = "528715762846"; // TODO: Reemplazar por el número real de soporte
   const message = "Hola, estoy usando TControlPRO y necesito ayuda.";
   const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`;
 
