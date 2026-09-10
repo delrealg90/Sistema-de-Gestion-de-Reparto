@@ -72,11 +72,11 @@ import {
   Share2,
   RefreshCw,
   ShieldCheck,
-  MoreHorizontal,
   Package,
   ShoppingCart,
   Truck,
-  Users
+  Users,
+  ArrowLeft
 } from 'lucide-react';
 import SuperAdminModal, { SuperAdminView } from './components/SuperAdminModal';
 import { motion, AnimatePresence } from 'motion/react';
@@ -223,9 +223,8 @@ export default function App() {
     return null;
   });
 
-  // 5. UI FLOW STATE
-  const [activeTab, setActiveTab] = useState<'inicio' | 'venta' | 'reparto' | 'inventario' | 'mas'>('inicio');
-  const [masSubTab, setMasSubTab] = useState<'produccion' | 'compras' | 'clientes' | 'caja' | 'historial' | 'reportes' | 'ajustes' | 'superadmin'>('ajustes');
+  // 5. UI FLOW STATE (Flat modular navigation)
+  const [activeTab, setActiveTab] = useState<'inicio' | 'venta' | 'reparto' | 'produccion' | 'caja' | 'compras' | 'clientes' | 'historial' | 'ajustes' | 'superadmin'>('inicio');
 
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [showToast, setShowToast] = useState(false);
@@ -700,13 +699,13 @@ export default function App() {
 
   const userRole = user?.isGuest ? 'repartidor' : (user?.role || 'repartidor');
 
-  // HIERARCHICAL TABS CONFIGURATION
+  // DIRECT TABS CONFIGURATION (Eliminated 'Más' sub-menu)
   const allTabs = useMemo(() => [
     { id: 'inicio' as const, label: 'Inicio', Icon: LayoutDashboard, roles: ['administrador', 'repartidor', 'cajero', 'produccion'] },
     { id: 'venta' as const, label: 'Venta', Icon: ShoppingCart, roles: ['administrador', 'cajero'] },
     { id: 'reparto' as const, label: 'Reparto', Icon: Truck, roles: ['administrador', 'repartidor'] },
-    { id: 'inventario' as const, label: 'Inventario', Icon: Package, roles: ['administrador', 'produccion'] },
-    { id: 'mas' as const, label: 'Más', Icon: MoreHorizontal, roles: ['administrador', 'repartidor', 'cajero', 'produccion'] },
+    { id: 'produccion' as const, label: 'Producción', Icon: Layers, roles: ['administrador', 'produccion'] },
+    { id: 'caja' as const, label: 'Caja', Icon: Coins, roles: ['administrador', 'cajero'] },
   ], []);
 
   const visibleTabs = useMemo(() => allTabs.filter(tab => tab.roles.includes(userRole)), [allTabs, userRole]);
@@ -716,7 +715,7 @@ export default function App() {
     if (!showSplash && user) {
       if (userRole === 'repartidor') setActiveTab('reparto');
       else if (userRole === 'cajero') setActiveTab('venta');
-      else if (userRole === 'produccion') setActiveTab('inventario');
+      else if (userRole === 'produccion') setActiveTab('produccion');
       else setActiveTab('inicio');
     }
   }, [showSplash, userRole]);
@@ -766,36 +765,80 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      <header className="bg-white dark:bg-slate-900 border-b border-gray-100 dark:border-slate-800 sticky top-0 z-30 shadow-xs print:hidden h-16 flex items-center px-4 sm:px-6">
+      <header className="bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-30 print:hidden h-14 flex items-center px-4 sm:px-6">
         <div className="max-w-7xl w-full mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="bg-emerald-600 text-white p-2 rounded-xl flex items-center justify-center shadow-xs"><Flame className="w-4 h-4 sm:w-5 sm:h-5 fill-white" /></div>
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 bg-emerald-600 text-white rounded-lg flex items-center justify-center shrink-0 shadow-xs">
+              <Flame className="w-4 h-4 fill-white" />
+            </div>
             <div className="min-w-0">
-              <h1 className="text-xs sm:text-sm font-black text-slate-950 dark:text-white tracking-tight leading-none uppercase truncate max-w-[120px] sm:max-w-none">{config.nombreTortilleria}</h1>
-              <p className="text-[8px] sm:text-[9px] text-emerald-600 dark:text-emerald-400 font-bold uppercase mt-0.5">TControl PRO</p>
+              <div className="flex items-center gap-2">
+                <h1 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-none truncate max-w-[140px] sm:max-w-none">
+                  {config.nombreTortilleria}
+                </h1>
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title={isOnline ? 'En línea' : 'Modo Local'} />
+              </div>
+              <p className="text-[10px] text-slate-400 font-medium leading-tight mt-0.5">TControl PRO</p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-3">
-            <div className="hidden md:flex items-center gap-2 bg-slate-100 dark:bg-slate-800 px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700/50">
-              {user.photoURL ? <img src={user.photoURL} alt={user.nombre} className="w-5 h-5 rounded-full object-cover" /> : <div className="w-5 h-5 rounded-full bg-emerald-600 flex items-center justify-center text-[8px] font-black text-white uppercase">{user.nombre.substring(0, 2)}</div>}
-              <span className="text-[11px] font-bold truncate max-w-[100px]">{user.nombre}</span>
+
+          <div className="flex items-center gap-2">
+            <div className="hidden sm:flex items-center gap-2 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-200/60 dark:border-slate-700/50">
+              {user.photoURL ? (
+                <img src={user.photoURL} alt={user.nombre} className="w-4 h-4 rounded-full object-cover" />
+              ) : (
+                <div className="w-4 h-4 rounded-full bg-slate-300 dark:bg-slate-600 flex items-center justify-center text-[9px] font-bold text-slate-700 dark:text-slate-200">
+                  {user.nombre.substring(0, 1)}
+                </div>
+              )}
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate max-w-[110px]">{user.nombre}</span>
+              <span className="text-[10px] uppercase font-semibold text-slate-400">({userRole})</span>
             </div>
-            <button onClick={handleForceSync} disabled={isForcingSync} className="p-2 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all"><RefreshCw className={`w-4 h-4 ${isForcingSync ? 'animate-spin' : ''}`} /></button>
-            <button onClick={() => setShowAppLogoutModal(true)} className="p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl transition-all"><LogOut className="w-4 h-4" /></button>
+
+            {userRole === 'administrador' && (
+              <button 
+                onClick={() => setActiveTab('ajustes')} 
+                title="Ajustes del sistema"
+                className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                  activeTab === 'ajustes'
+                    ? 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            )}
+
+            <button 
+              onClick={handleForceSync} 
+              disabled={isForcingSync} 
+              title="Sincronizar datos"
+              className="p-2 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-4 h-4 ${isForcingSync ? 'animate-spin text-emerald-600' : ''}`} />
+            </button>
+
+            <button 
+              onClick={() => setShowAppLogoutModal(true)} 
+              title="Cerrar sesión"
+              className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-32">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-28">
         <AnimatePresence mode="wait">
-          <motion.div key={activeTab === 'mas' ? `mas-${masSubTab}` : activeTab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.15 }}>
+          <motion.div key={activeTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.12 }}>
             {activeTab === 'inicio' && <DashboardView
               repartos={repartos}
               repartoActual={repartoActual}
               config={config}
               tiendas={tiendas}
               onStartRepartoRedirect={() => { setActiveTab('reparto'); }}
-              onAddStoreRedirect={() => { setActiveTab('mas'); setMasSubTab('clientes'); }}
+              onAddStoreRedirect={() => { setActiveTab('clientes'); }}
               user={user}
               onResumeReparto={(r) => { setRepartoActual(r); setRepartoActualId(r.id, user.tenantId); setActiveTab('reparto'); }}
               onOpenShareModal={() => setIsShareModalOpen(true)}
@@ -805,80 +848,111 @@ export default function App() {
               onRegistrarUsuario={handleCreateUser}
               onOpenSuperAdminModal={() => setShowSuperAdminModal(true)}
               onNavigateToPOS={() => { setActiveTab('venta'); }}
-              onNavigateToProduccion={() => { setActiveTab('mas'); setMasSubTab('produccion'); }}
+              onNavigateToProduccion={() => { setActiveTab('produccion'); }}
+              onNavigateToCompras={() => { setActiveTab('compras'); }}
+              onNavigateToCaja={() => { setActiveTab('caja'); }}
+              onNavigateToClientes={() => { setActiveTab('clientes'); }}
+              onNavigateToHistorial={() => { setActiveTab('historial'); }}
+              onNavigateToAjustes={() => { setActiveTab('ajustes'); }}
             />}
 
             {activeTab === 'venta' && <POSView config={config} user={user} isOnline={isOnline} ventasHoy={posSales} onRegistrarVenta={handleRegistrarVenta} tiendas={tiendas} />}
 
             {activeTab === 'reparto' && <RepartoSheet repartoActual={repartoActual} config={config} tiendas={tiendas} onIniciarReparto={handleIniciarReparto} onActualizarReparto={handleActualizarReparto} onCerrarReparto={handleCerrarReparto} onCancelarReparto={handleCancelarReparto} onSwitchToExpress={() => { /* Potential sub-mode implementation */ }} isOnline={isOnline} user={user} />}
 
-            {activeTab === 'inventario' && (
-              <div className="space-y-6">
-                <ProduccionView config={config!} onNavigateToPurchases={() => { setActiveTab('mas'); setMasSubTab('compras'); }} onSaveConfig={handleSaveConfig} user={user} isOnline={isOnline} registros={produccionLogs} onAgregarRegistro={handleAgregarProduccion} onEliminarRegistro={handleEliminarProduccion} compras={compras} />
+            {activeTab === 'produccion' && (
+              <div className="space-y-4">
+                <ProduccionView config={config!} onNavigateToPurchases={() => setActiveTab('compras')} onSaveConfig={handleSaveConfig} user={user} isOnline={isOnline} registros={produccionLogs} onAgregarRegistro={handleAgregarProduccion} onEliminarRegistro={handleEliminarProduccion} compras={compras} />
               </div>
             )}
 
-            {activeTab === 'mas' && (
-              <div className="space-y-6">
-                {/* Horizontal sub-navigation for "Más" */}
-                <div className="flex overflow-x-auto no-scrollbar gap-2 pb-2">
-                  {[
-                    { id: 'ajustes', label: 'Ajustes', icon: Settings, roles: ['administrador'] },
-                    { id: 'clientes', label: 'Clientes', icon: Users, roles: ['administrador'] },
-                    { id: 'produccion', label: 'Producción', icon: Layers, roles: ['administrador', 'produccion'] },
-                    { id: 'compras', label: 'Compras', icon: ShoppingBag, roles: ['administrador', 'cajero'] },
-                    { id: 'historial', label: 'Historial', icon: History, roles: ['administrador', 'repartidor', 'cajero'] },
-                    { id: 'caja', label: 'Caja', icon: Coins, roles: ['administrador', 'cajero'] },
-                    { id: 'reportes', label: 'Reportes', icon: TrendingUp, roles: ['administrador'] },
-                    { id: 'superadmin', label: 'Sistema', icon: ShieldCheck, roles: ['administrador'] },
-                  ].filter(st => st.roles.includes(userRole)).map(st => (
-                    <button
-                      key={st.id}
-                      onClick={() => setMasSubTab(st.id as any)}
-                      className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap border cursor-pointer ${
-                        masSubTab === st.id
-                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-50'
-                      }`}
-                    >
-                      <st.icon className="w-3.5 h-3.5" />
-                      {st.label}
-                    </button>
-                  ))}
-                </div>
+            {activeTab === 'caja' && (
+              <div className="space-y-4">
+                <CierreView repartoActual={repartoActual} repartos={repartos} config={config} onActualizarReparto={handleActualizarReparto} onCerrarReparto={handleCerrarReparto} isOnline={isOnline} user={user} />
+              </div>
+            )}
 
-                <div className="pt-2">
-                  {masSubTab === 'ajustes' && <SettingsPanel config={config} tiendas={tiendas} repartos={repartos} onSaveConfig={handleSaveConfig} onSaveTiendas={setTiendas} onSaveRepartos={setRepartos} onClearAllData={handleClearAllData} onClearHistoryOnly={handleClearHistoryOnly} onLogout={handleLogout} darkMode={darkMode} onToggleDarkMode={() => setDarkMode(!darkMode)} user={user} onOpenShareModal={() => setIsShareModalOpen(true)} onOpenInstallModal={() => setIsInstallModalOpen(true)} onOpenSuperAdminModal={() => setShowSuperAdminModal(true)} />}
-                  {masSubTab === 'clientes' && <StoreManager tiendas={tiendas} config={config} onAgregarTienda={handleAgregarTienda} onActualizarTienda={handleActualizarTienda} onEliminarTienda={handleEliminarTienda} />}
-                  {masSubTab === 'produccion' && <ProduccionView config={config!} onNavigateToPurchases={() => setMasSubTab('compras')} onSaveConfig={handleSaveConfig} user={user} isOnline={isOnline} registros={produccionLogs} onAgregarRegistro={handleAgregarProduccion} onEliminarRegistro={handleEliminarProduccion} compras={compras} />}
-                  {masSubTab === 'compras' && <ComprasView config={config} user={user} isOnline={isOnline} compras={compras} onRegistrarCompra={handleRegistrarCompra} onEliminarCompra={handleEliminarCompra} />}
-                  {masSubTab === 'historial' && <HistoryViewer repartos={repartos} config={config} onEliminarReparto={handleEliminarReparto} />}
-                  {masSubTab === 'caja' && <CierreView repartoActual={repartoActual} repartos={repartos} config={config} onActualizarReparto={handleActualizarReparto} onCerrarReparto={handleCerrarReparto} isOnline={isOnline} user={user} />}
-                  {masSubTab === 'reportes' && (
-                    <div className="bg-white dark:bg-slate-900 p-8 rounded-3xl border border-gray-100 dark:border-slate-800 text-center">
-                      <TrendingUp className="w-12 h-12 text-emerald-500 mx-auto mb-4" />
-                      <h3 className="text-lg font-bold text-slate-900 dark:text-white">Reportes Avanzados</h3>
-                      <p className="text-sm text-slate-500 max-w-sm mx-auto mt-2">Módulo de analítica en desarrollo. Consulta los reportes rápidos en el Dashboard por el momento.</p>
-                    </div>
-                  )}
-                  {masSubTab === 'superadmin' && <SuperAdminView currentUser={user} isModal={false} />}
+            {activeTab === 'compras' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-200/80 dark:border-slate-800">
+                  <button onClick={() => setActiveTab('inicio')} className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+                    <ArrowLeft className="w-4 h-4" /> Volver al Inicio
+                  </button>
+                  <span className="text-xs font-semibold text-slate-400">Compras e Insumos</span>
                 </div>
+                <ComprasView config={config} user={user} isOnline={isOnline} compras={compras} onRegistrarCompra={handleRegistrarCompra} onEliminarCompra={handleEliminarCompra} />
+              </div>
+            )}
+
+            {activeTab === 'clientes' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-200/80 dark:border-slate-800">
+                  <button onClick={() => setActiveTab('inicio')} className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+                    <ArrowLeft className="w-4 h-4" /> Volver al Inicio
+                  </button>
+                  <span className="text-xs font-semibold text-slate-400">Directorio de Clientes</span>
+                </div>
+                <StoreManager tiendas={tiendas} config={config} onAgregarTienda={handleAgregarTienda} onActualizarTienda={handleActualizarTienda} onEliminarTienda={handleEliminarTienda} />
+              </div>
+            )}
+
+            {activeTab === 'historial' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-200/80 dark:border-slate-800">
+                  <button onClick={() => setActiveTab('inicio')} className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+                    <ArrowLeft className="w-4 h-4" /> Volver al Inicio
+                  </button>
+                  <span className="text-xs font-semibold text-slate-400">Historial de Repartos</span>
+                </div>
+                <HistoryViewer repartos={repartos} config={config} onEliminarReparto={handleEliminarReparto} />
+              </div>
+            )}
+
+            {activeTab === 'ajustes' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-200/80 dark:border-slate-800">
+                  <button onClick={() => setActiveTab('inicio')} className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+                    <ArrowLeft className="w-4 h-4" /> Volver al Inicio
+                  </button>
+                  <span className="text-xs font-semibold text-slate-400">Ajustes del Sistema</span>
+                </div>
+                <SettingsPanel config={config} tiendas={tiendas} repartos={repartos} onSaveConfig={handleSaveConfig} onSaveTiendas={setTiendas} onSaveRepartos={setRepartos} onClearAllData={handleClearAllData} onClearHistoryOnly={handleClearHistoryOnly} onLogout={handleLogout} darkMode={darkMode} onToggleDarkMode={() => setDarkMode(!darkMode)} user={user} onOpenShareModal={() => setIsShareModalOpen(true)} onOpenInstallModal={() => setIsInstallModalOpen(true)} onOpenSuperAdminModal={() => setShowSuperAdminModal(true)} />
+              </div>
+            )}
+
+            {activeTab === 'superadmin' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-200/80 dark:border-slate-800">
+                  <button onClick={() => setActiveTab('inicio')} className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+                    <ArrowLeft className="w-4 h-4" /> Volver al Inicio
+                  </button>
+                  <span className="text-xs font-semibold text-slate-400">SuperAdmin</span>
+                </div>
+                <SuperAdminView currentUser={user} isModal={false} />
               </div>
             )}
           </motion.div>
         </AnimatePresence>
       </main>
 
-      <nav className="fixed bottom-0 inset-x-0 bg-white dark:bg-slate-900 border-t border-gray-100 dark:border-slate-800 py-2.5 px-4 shadow-xl z-30 print:hidden transition-colors duration-200">
-        <div className="max-w-md mx-auto flex justify-around items-center gap-2">
+      <nav className="fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-t border-slate-200/80 dark:border-slate-800 py-2 px-3 shadow-md z-30 print:hidden transition-colors duration-200">
+        <div className="max-w-md mx-auto flex justify-around items-center">
           {visibleTabs.map((tab) => {
             const { Icon, label, id } = tab;
             const isActive = activeTab === id;
             return (
-              <button key={id} onClick={() => setActiveTab(id)} className={`flex flex-col items-center justify-center flex-1 py-1.5 px-1 rounded-2xl transition-all relative cursor-pointer ${isActive ? 'text-emerald-600 dark:text-emerald-400 font-extrabold scale-105' : 'text-gray-400 dark:text-slate-500 hover:text-gray-600 dark:hover:text-slate-300'}`}>
-                <Icon className="w-5 h-5 mb-1 shrink-0" />
-                <span className="text-[10px] font-bold uppercase tracking-wide leading-none">{label}</span>
-                {isActive && <motion.span layoutId="activeTabDot" className="absolute -top-1.5 w-1.5 h-1.5 bg-emerald-600 dark:bg-emerald-400 rounded-full" />}
+              <button 
+                key={id} 
+                onClick={() => setActiveTab(id)} 
+                className={`flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-xl transition-all relative cursor-pointer ${
+                  isActive 
+                    ? 'text-emerald-600 dark:text-emerald-400 font-bold' 
+                    : 'text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 font-medium'
+                }`}
+              >
+                <Icon className="w-5 h-5 mb-0.5 shrink-0" />
+                <span className="text-[11px] tracking-tight leading-none">{label}</span>
+                {isActive && <motion.span layoutId="activeTabDot" className="absolute -top-1 w-1.5 h-1.5 bg-emerald-600 dark:bg-emerald-400 rounded-full" />}
               </button>
             );
           })}

@@ -39,19 +39,23 @@ import { getLocalDateString } from '../utils/storage';
 const ProductCard = React.memo(({ prod, onAdd }: { prod: any, onAdd: (p: any) => void }) => (
   <button
     onClick={() => onAdd(prod)}
-    className="bg-white dark:bg-slate-900 border-2 border-transparent hover:border-emerald-500/50 p-4 sm:p-5 rounded-2xl sm:rounded-3xl shadow-sm text-left flex flex-col justify-between aspect-video transition-all hover:scale-[1.02] active:scale-95 cursor-pointer group"
+    className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-emerald-500/60 p-4 rounded-xl shadow-xs text-left flex flex-col justify-between aspect-[16/11] transition-all hover:bg-slate-50/50 dark:hover:bg-slate-800/40 active:scale-[0.98] cursor-pointer group"
   >
     <div className="flex justify-between items-start">
-      <div className="p-1.5 sm:p-2 rounded-xl sm:rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
-        <Tag className="w-4 h-4 sm:w-5 sm:h-5" />
+      <div className="p-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+        <Tag className="w-4 h-4" />
       </div>
-      {prod.esPorPeso && <span className="text-[8px] sm:text-[9px] font-black bg-slate-100 dark:bg-slate-800 px-1.5 sm:px-2 py-0.5 rounded-full uppercase text-slate-500">Peso</span>}
+      {prod.esPorPeso && (
+        <span className="text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md text-slate-500">
+          Por kilo
+        </span>
+      )}
     </div>
     <div>
-      <h4 className="text-[10px] sm:text-xs font-black text-slate-800 dark:text-slate-200 uppercase leading-tight line-clamp-2">{prod.nombre}</h4>
+      <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2">{prod.nombre}</h4>
       <div className="mt-1 flex items-baseline gap-1">
-        <span className="text-base sm:text-lg font-black text-slate-950 dark:text-white font-mono">${prod.precio.toFixed(2)}</span>
-        {prod.esPorPeso && <span className="text-[9px] sm:text-[10px] text-slate-400 font-bold">/Kg</span>}
+        <span className="text-base font-bold text-slate-950 dark:text-white font-mono">${prod.precio.toFixed(2)}</span>
+        {prod.esPorPeso && <span className="text-[10px] text-slate-400 font-medium">/kg</span>}
       </div>
     </div>
   </button>
@@ -60,35 +64,35 @@ const ProductCard = React.memo(({ prod, onAdd }: { prod: any, onAdd: (p: any) =>
 const CartItemRow = React.memo(({ item, onUpdate }: { item: POSItem, onUpdate: (id: string, amt: number) => void }) => (
   <motion.div
     layout
-    initial={{ opacity: 0, x: 20 }}
+    initial={{ opacity: 0, x: 10 }}
     animate={{ opacity: 1, x: 0 }}
-    exit={{ opacity: 0, x: -20 }}
-    className="flex justify-between items-start group"
+    exit={{ opacity: 0, x: -10 }}
+    className="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800/60 last:border-none"
   >
-    <div className="flex-1 min-w-0 pr-3">
-      <h5 className="text-[13px] font-extrabold text-slate-800 dark:text-slate-200 truncate leading-tight">{item.nombre}</h5>
-      <span className="text-[11px] font-mono font-bold text-slate-400">${item.precio.toFixed(2)} c/u</span>
+    <div className="flex-1 min-w-0 pr-2">
+      <h5 className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{item.nombre}</h5>
+      <span className="text-[11px] font-mono text-slate-400">${item.precio.toFixed(2)} c/u</span>
     </div>
 
-    <div className="flex flex-col items-end gap-2">
-      <div className="flex items-center bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+    <div className="flex items-center gap-2">
+      <div className="flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
         <button
           onClick={() => onUpdate(item.id, item.esPorPeso ? -0.5 : -1)}
-          className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-rose-500 cursor-pointer"
+          className="w-6 h-6 flex items-center justify-center text-slate-500 hover:text-rose-600 cursor-pointer"
         >
-          <Minus className="w-3.5 h-3.5" />
+          <Minus className="w-3 h-3" />
         </button>
-        <span className="w-10 text-center text-xs font-black font-mono text-slate-900 dark:text-white">
+        <span className="w-8 text-center text-xs font-bold font-mono text-slate-900 dark:text-white">
           {item.cantidad}
         </span>
         <button
           onClick={() => onUpdate(item.id, item.esPorPeso ? 0.5 : 1)}
-          className="w-7 h-7 flex items-center justify-center text-slate-400 hover:text-emerald-500 cursor-pointer"
+          className="w-6 h-6 flex items-center justify-center text-slate-500 hover:text-emerald-600 cursor-pointer"
         >
-          <Plus className="w-3.5 h-3.5" />
+          <Plus className="w-3 h-3" />
         </button>
       </div>
-      <span className="text-[13px] font-mono font-black text-slate-950 dark:text-white">
+      <span className="w-14 text-right text-xs font-bold font-mono text-slate-900 dark:text-white">
         ${(item.precio * item.cantidad).toFixed(2)}
       </span>
     </div>
@@ -96,19 +100,19 @@ const CartItemRow = React.memo(({ item, onUpdate }: { item: POSItem, onUpdate: (
 ));
 
 const RecentSaleItem = React.memo(({ sale }: { sale: POSVentaDirecta }) => (
-  <div className="flex justify-between items-center p-3 bg-slate-50 dark:bg-slate-950 rounded-2xl border border-slate-100/50 dark:border-slate-800">
-    <div className="space-y-0.5">
+  <div className="flex justify-between items-center p-2.5 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200/60 dark:border-slate-800">
+    <div className="space-y-0.5 min-w-0 pr-2">
       <div className="flex items-center gap-2">
-        <span className="text-[11px] font-black text-slate-800 dark:text-slate-200">#{sale.id.split('_').pop()}</span>
-        <span className="text-[10px] font-bold text-slate-400 uppercase">{sale.fechaHora}</span>
+        <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200">#{sale.id.split('_').pop()}</span>
+        <span className="text-[10px] text-slate-400">{sale.fechaHora}</span>
       </div>
-      <p className="text-[10px] text-slate-500 truncate max-w-[200px]">
+      <p className="text-[10px] text-slate-500 truncate">
         {sale.items.map(i => `${i.cantidad}${i.esPorPeso ? 'kg' : 'pz'} ${i.nombre.split(' ')[0]}`).join(', ')}
       </p>
     </div>
-    <div className="text-right">
-      <div className="text-xs font-black text-slate-900 dark:text-white font-mono">${sale.total.toFixed(2)}</div>
-      <span className="text-[9px] font-bold text-emerald-600 uppercase">{sale.metodoPago}</span>
+    <div className="text-right shrink-0">
+      <div className="text-xs font-bold text-slate-900 dark:text-white font-mono">${sale.total.toFixed(2)}</div>
+      <span className="text-[10px] font-medium text-emerald-600">{sale.metodoPago}</span>
     </div>
   </div>
 ));
@@ -116,10 +120,14 @@ const RecentSaleItem = React.memo(({ sale }: { sale: POSVentaDirecta }) => (
 const PaymentMethodButton = React.memo(({ m, active, onClick }: { m: any, active: boolean, onClick: (id: any) => void }) => (
   <button
     onClick={() => onClick(m.id)}
-    className={`flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all cursor-pointer ${active ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-700 dark:text-emerald-400 font-black' : 'border-slate-100 dark:border-slate-800 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-850 font-bold'}`}
+    className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-all cursor-pointer ${
+      active 
+        ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 font-bold shadow-xs' 
+        : 'border-slate-200/80 dark:border-slate-800 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800 font-medium'
+    }`}
   >
-    <m.icon className="w-5 h-5 mb-1.5" />
-    <span className="text-[10px] uppercase tracking-tighter">{m.label}</span>
+    <m.icon className="w-4 h-4 mb-1" />
+    <span className="text-[11px]">{m.label}</span>
   </button>
 ));
 
@@ -411,26 +419,26 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
     <div className="flex flex-col md:flex-row gap-6 min-h-[calc(100vh-10rem)]">
 
       {/* LEFT: CATALOG & ACTIONS */}
-      <div className="flex-1 space-y-4 sm:space-y-6">
+      <div className="flex-1 space-y-4">
         {/* HEADER */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-xs transition-colors">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 bg-emerald-600 text-white rounded-xl sm:rounded-2xl flex items-center justify-center shadow-md">
-              <ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6" />
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 bg-emerald-600 text-white rounded-lg flex items-center justify-center shrink-0 shadow-xs">
+              <ShoppingBag className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg md:text-xl font-black text-slate-950 dark:text-white uppercase tracking-tight leading-none">Punto de Venta</h2>
-              <p className="text-[9px] sm:text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">Caja Mostrador</p>
+              <h2 className="text-sm sm:text-base font-bold text-slate-950 dark:text-white leading-tight">Punto de Venta</h2>
+              <p className="text-[11px] text-slate-400">Venta rápida en mostrador</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="bg-emerald-50 dark:bg-emerald-950/20 px-3 py-1.5 rounded-xl border border-emerald-100 dark:border-emerald-800/50 flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
-              <Coins className="w-4 h-4" />
-              <span className="text-xs font-black font-mono">${totalCajaHoy.toFixed(2)}</span>
+          <div className="flex items-center gap-2">
+            <div className="bg-slate-100 dark:bg-slate-800/80 px-3 py-1 rounded-lg border border-slate-200/60 dark:border-slate-700/50 flex items-center gap-2 text-slate-700 dark:text-slate-300">
+              <Coins className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span className="text-xs font-bold font-mono">${totalCajaHoy.toFixed(2)}</span>
             </div>
             {!isOnline && (
-              <div className="bg-amber-50 dark:bg-amber-950/20 px-3 py-1.5 rounded-xl border border-amber-100 dark:border-amber-800/50 text-amber-600 dark:text-amber-400 text-[10px] font-bold uppercase flex items-center gap-1.5">
+              <div className="bg-amber-50 dark:bg-amber-950/20 px-2.5 py-1 rounded-lg border border-amber-200/60 dark:border-amber-800/50 text-amber-700 dark:text-amber-400 text-[10px] font-semibold flex items-center gap-1.5">
                 <RefreshCw className="w-3 h-3 animate-spin" />
                 <span>Offline</span>
               </div>
@@ -439,7 +447,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
         </div>
 
         {/* PRODUCTS GRID */}
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
           {catalog.map((prod) => (
             <ProductCard key={prod.id} prod={prod} onAdd={addToCart} />
           ))}
@@ -447,25 +455,25 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
           {/* OTROS BUTTON */}
           <button
             onClick={() => setShowOtrosModal(true)}
-            className="bg-slate-100 dark:bg-slate-800 border-2 border-dashed border-slate-300 dark:border-slate-700 p-5 rounded-3xl text-center flex flex-col items-center justify-center gap-2 aspect-video transition-all hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 cursor-pointer text-slate-500 dark:text-slate-400"
+            className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 p-4 rounded-xl text-center flex flex-col items-center justify-center gap-1.5 aspect-[16/11] transition-all hover:bg-slate-50 dark:hover:bg-slate-800/60 active:scale-[0.98] cursor-pointer text-slate-500 dark:text-slate-400"
           >
-            <Plus className="w-8 h-8 opacity-50" />
-            <span className="text-xs font-black uppercase tracking-widest">Venta Otros</span>
+            <Plus className="w-5 h-5 opacity-60" />
+            <span className="text-xs font-semibold">Otro producto</span>
           </button>
         </div>
 
         {/* RECENT SALES (OWNER/ADMIN ONLY) */}
         {user?.role === 'administrador' && (
-          <div className="hidden sm:block bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 p-6 shadow-xs overflow-hidden">
-            <h3 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
-              <Clock className="w-4 h-4" />
-              <span>Ventas Recientes del Turno</span>
+          <div className="hidden sm:block bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs">
+            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-2">
+              <Clock className="w-3.5 h-3.5" />
+              <span>Ventas Recientes</span>
             </h3>
-            <div className="space-y-3 max-h-[200px] overflow-y-auto pr-1 custom-scrollbar">
+            <div className="space-y-2 max-h-[180px] overflow-y-auto pr-1 custom-scrollbar">
               {ventasHoy.length > 0 ? (
                 ventasHoy.map((v) => <RecentSaleItem key={v.id} sale={v} />)
               ) : (
-                <div className="py-8 text-center text-slate-400 text-xs italic">Aún no hay ventas registradas hoy.</div>
+                <div className="py-6 text-center text-slate-400 text-xs italic">Aún no hay ventas registradas hoy.</div>
               )}
             </div>
           </div>
@@ -473,35 +481,39 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       </div>
 
       {/* RIGHT: CART & TOTALS */}
-      <div className="w-full md:w-80 lg:w-96 flex flex-col gap-4">
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-lg flex flex-col md:h-full overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/50 dark:bg-slate-950/50">
-            <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white uppercase tracking-tighter flex items-center gap-2">
-              <ShoppingBag className="w-4 h-4 text-emerald-600" />
+      <div className="w-full md:w-80 lg:w-96 flex flex-col gap-3">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col md:h-full overflow-hidden">
+          <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/70 dark:bg-slate-950/40">
+            <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-1.5">
+              <ShoppingBag className="w-3.5 h-3.5 text-emerald-600" />
               <span>Ticket de Venta</span>
             </h3>
             {cart.length > 0 && (
-              <button onClick={() => setCart([])} className="p-2 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl transition-colors cursor-pointer">
-                <Trash2 className="w-4 h-4" />
+              <button 
+                onClick={() => setCart([])} 
+                title="Limpiar ticket"
+                className="p-1 text-slate-400 hover:text-rose-600 rounded-md transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
           {/* CART ITEMS LIST */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4 min-h-[250px] md:min-h-[300px] custom-scrollbar">
+          <div className="flex-1 overflow-y-auto p-3.5 space-y-1 min-h-[220px] md:min-h-[280px] custom-scrollbar">
             <AnimatePresence mode="popLayout">
               {cart.length > 0 ? (
                 cart.map((item) => (
                   <CartItemRow key={item.id} item={item} onUpdate={updateQuantity} />
                 ))
               ) : (
-                <div className="h-full flex flex-col items-center justify-center text-center space-y-4 py-10">
-                  <div className="w-16 h-16 bg-slate-50 dark:bg-slate-950 rounded-full flex items-center justify-center border border-slate-100 dark:border-slate-800">
-                    <Package className="w-8 h-8 text-slate-300" />
+                <div className="h-full flex flex-col items-center justify-center text-center space-y-2 py-12">
+                  <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-400">
+                    <Package className="w-6 h-6" />
                   </div>
-                  <div className="space-y-1">
-                    <p className="text-xs font-black text-slate-400 uppercase tracking-widest">Ticket Vacío</p>
-                    <p className="text-[10px] text-slate-500 font-medium">Toca productos para agregarlos</p>
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-bold text-slate-500">Ticket vacío</p>
+                    <p className="text-[11px] text-slate-400">Selecciona productos a la izquierda</p>
                   </div>
                 </div>
               )}
@@ -509,22 +521,21 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
           </div>
 
           {/* TOTALS & COBRAR */}
-          <div className="p-4 sm:p-5 bg-slate-950 dark:bg-black space-y-4">
+          <div className="p-4 bg-slate-900 dark:bg-slate-950 border-t border-slate-800 space-y-3">
             <div className="flex justify-between items-baseline">
-              <span className="text-[10px] sm:text-xs font-black text-slate-500 uppercase tracking-widest">Monto Total</span>
+              <span className="text-xs font-medium text-slate-400">Total a pagar</span>
               <div className="flex flex-col items-end">
-                <span className="text-2xl sm:text-3xl font-mono font-black text-white">${total.toFixed(2)}</span>
-                <span className="text-[9px] sm:text-[10px] text-emerald-500 font-bold uppercase tracking-tight">Incluye impuestos</span>
+                <span className="text-2xl font-bold font-mono text-white">${total.toFixed(2)}</span>
               </div>
             </div>
 
             <button
               disabled={cart.length === 0}
               onClick={() => setStep('CHECKOUT')}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 disabled:opacity-50 disabled:grayscale disabled:scale-100 text-white py-3.5 sm:py-4 px-6 rounded-2xl text-sm sm:text-base font-black transition-all flex items-center justify-center gap-3 shadow-lg shadow-emerald-950/40 cursor-pointer uppercase tracking-wider group"
+              className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed text-white py-3 px-4 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2 shadow-sm cursor-pointer"
             >
-              <span>Cobrar Venta</span>
-              <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 group-hover:translate-x-1 transition-transform" />
+              <span>Cobrar (${total.toFixed(2)})</span>
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -533,23 +544,26 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       {/* MODAL: CHECKOUT & PAYMENT */}
       <AnimatePresence>
         {step === 'CHECKOUT' && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-xs">
             <motion.div
               initial={{ y: "100%", opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               exit={{ y: "100%", opacity: 0 }}
-              className="bg-white dark:bg-slate-900 rounded-t-[2.5rem] sm:rounded-[2.5rem] w-full max-w-lg overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800"
+              className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl w-full max-w-md overflow-hidden shadow-xl border border-slate-200 dark:border-slate-800"
             >
-              <div className="p-5 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/50 dark:bg-slate-900/50">
-                <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white uppercase tracking-tighter">Finalizar Cobro</h3>
-                <button onClick={() => setStep('CATALOG')} className="p-2 text-slate-400 hover:text-slate-600 cursor-pointer">
-                  <X className="w-5 h-5 sm:w-6 sm:h-6" />
+              <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center bg-slate-50/70 dark:bg-slate-900/50">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Cobrar Venta</h3>
+                  <p className="text-xs text-slate-500 font-mono">Total a liquidar: <strong className="text-slate-900 dark:text-white">${total.toFixed(2)}</strong></p>
+                </div>
+                <button onClick={() => setStep('CATALOG')} className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
+                  <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="p-5 sm:p-6 space-y-5 sm:space-y-6 max-h-[75vh] sm:max-h-[80vh] overflow-y-auto custom-scrollbar no-scrollbar">
+              <div className="p-4 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar">
                 {/* PAYMENT METHOD SELECTOR */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-4 gap-2">
                   {[
                     { id: 'EFECTIVO', icon: Banknote, label: 'Efectivo' },
                     { id: 'TARJETA', icon: CreditCard, label: 'Tarjeta' },
@@ -562,15 +576,15 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
 
                 {/* DYNAMIC FLOWS */}
                 {metodoPago === 'EFECTIVO' && (
-                  <div className="space-y-4">
+                  <div className="space-y-3 pt-1">
                     <div className="flex justify-between items-center">
-                      <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Recibido en Efectivo</label>
-                      <div className="flex gap-1.5">
-                        {['20', '50', '100', '200', '500'].map(val => (
+                      <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Efectivo Recibido</label>
+                      <div className="flex gap-1">
+                        {['50', '100', '200', '500'].map(val => (
                           <button
                             key={val}
                             onClick={() => setPagoCon(val)}
-                            className="bg-slate-100 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white px-2.5 py-1 rounded-lg text-[10px] font-black text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+                            className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-2 py-1 rounded-md text-[11px] font-bold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
                           >
                             ${val}
                           </button>
@@ -579,7 +593,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                     </div>
 
                     <div className="relative">
-                      <DollarSign className="absolute left-4 top-4 w-6 h-6 text-emerald-600" />
+                      <DollarSign className="absolute left-3.5 top-3 w-5 h-5 text-emerald-600" />
                       <input
                         autoFocus
                         type="number"
@@ -587,37 +601,38 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                         value={pagoCon}
                         onChange={e => setPagoCon(e.target.value)}
                         placeholder="0.00"
-                        className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-slate-200 dark:border-slate-800 rounded-3xl py-4 pl-12 pr-6 text-2xl font-black font-mono focus:border-emerald-500 focus:outline-none transition-all dark:text-white"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl py-2.5 pl-10 pr-4 text-xl font-bold font-mono focus:border-emerald-500 focus:outline-none transition-all dark:text-white"
                       />
                     </div>
 
                     {numericPagoCon > total && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-                        className="p-4 bg-emerald-500 dark:bg-emerald-600 rounded-3xl text-white flex justify-between items-center shadow-lg shadow-emerald-900/20"
-                      >
-                        <span className="text-xs font-black uppercase tracking-widest">Cambio a Entregar:</span>
-                        <span className="text-3xl font-mono font-black">${cambio.toFixed(2)}</span>
-                      </motion.div>
+                      <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 rounded-xl text-emerald-800 dark:text-emerald-300 flex justify-between items-center">
+                        <span className="text-xs font-medium">Cambio a devolver:</span>
+                        <span className="text-xl font-mono font-bold">${cambio.toFixed(2)}</span>
+                      </div>
                     )}
                   </div>
                 )}
 
                 {metodoPago === 'CREDITO' && (
-                  <div className="space-y-4">
-                    <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Seleccionar Cliente</label>
-                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
+                  <div className="space-y-2 pt-1">
+                    <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Seleccionar Cliente a Cuenta</label>
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
                       {tiendas.filter(t => t.activo).map(t => (
                         <button
                           key={t.id}
                           onClick={() => setClienteSeleccionado(t)}
-                          className={`w-full flex justify-between items-center p-4 rounded-2xl border-2 transition-all cursor-pointer ${clienteSeleccionado?.id === t.id ? 'border-blue-600 bg-blue-50 dark:bg-blue-900/20' : 'border-slate-100 dark:border-slate-800 hover:border-blue-200'}`}
+                          className={`w-full flex justify-between items-center p-3 rounded-xl border transition-all cursor-pointer ${
+                            clienteSeleccionado?.id === t.id 
+                              ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200' 
+                              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+                          }`}
                         >
                           <div className="text-left">
-                            <div className={`text-xs font-black uppercase ${clienteSeleccionado?.id === t.id ? 'text-blue-700 dark:text-blue-400' : 'text-slate-800 dark:text-slate-200'}`}>{t.nombre}</div>
-                            <div className="text-[10px] text-slate-400 font-medium">{t.ubicacion || 'Sin ubicación'}</div>
+                            <div className="text-xs font-bold">{t.nombre}</div>
+                            <div className="text-[10px] text-slate-400">{t.ubicacion || 'Sin notas'}</div>
                           </div>
-                          {clienteSeleccionado?.id === t.id && <CheckCircle2 className="w-5 h-5 text-blue-600" />}
+                          {clienteSeleccionado?.id === t.id && <CheckCircle2 className="w-4 h-4 text-blue-600" />}
                         </button>
                       ))}
                     </div>
@@ -625,29 +640,27 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                 )}
 
                 {(metodoPago === 'TARJETA' || metodoPago === 'TRANSFERENCIA') && (
-                  <div className="p-6 bg-blue-50 dark:bg-blue-900/20 rounded-3xl text-center space-y-3 border border-blue-100 dark:border-blue-800/50">
-                    <div className="w-12 h-12 bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 rounded-2xl flex items-center justify-center mx-auto">
-                      <CreditCard className="w-6 h-6" />
-                    </div>
-                    <p className="text-sm font-bold text-blue-900 dark:text-blue-200">Registrar como pago electrónico.</p>
-                    <p className="text-xs text-blue-700/70 dark:text-blue-400/70">Asegúrate de procesar el pago en tu terminal bancaria antes de confirmar.</p>
+                  <div className="p-4 bg-slate-50 dark:bg-slate-800/40 rounded-xl text-center space-y-1.5 border border-slate-200 dark:border-slate-700">
+                    <CreditCard className="w-6 h-6 text-slate-500 mx-auto" />
+                    <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">Cobro electrónico por terminal bancaria o SPEI</p>
+                    <p className="text-[11px] text-slate-400">Verifica la confirmación de la terminal antes de guardar.</p>
                   </div>
                 )}
               </div>
 
               {/* FINAL ACTION BUTTON */}
-              <div className="p-6 bg-slate-50 dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800">
+              <div className="p-4 bg-slate-50 dark:bg-slate-950 border-t border-slate-100 dark:border-slate-800">
                 <button
                   disabled={isSaving || (metodoPago === 'EFECTIVO' && numericPagoCon < total) || (metodoPago === 'CREDITO' && !clienteSeleccionado)}
                   onClick={handleCheckout}
-                  className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-95 disabled:opacity-50 text-white py-5 px-6 rounded-3xl text-lg font-black transition-all flex items-center justify-center gap-3 shadow-xl shadow-emerald-950/30 cursor-pointer uppercase tracking-widest"
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-50 text-white py-3 px-4 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isSaving ? (
-                    <RefreshCw className="w-6 h-6 animate-spin" />
+                    <RefreshCw className="w-4 h-4 animate-spin" />
                   ) : (
                     <>
-                      <CheckCircle2 className="w-6 h-6" />
-                      <span>Confirmar y Guardar</span>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Completar Venta</span>
                     </>
                   )}
                 </button>
@@ -660,14 +673,16 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       {/* MODAL: WEIGHT INPUT */}
       <AnimatePresence>
         {showWeightModal && (
-          <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
             <motion.div
-              initial={{ y: "100%", opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: "100%", opacity: 0 }}
-              className="bg-white dark:bg-slate-900 rounded-t-[2.5rem] sm:rounded-[2.5rem] p-6 sm:p-8 w-full max-w-sm shadow-2xl border border-slate-100 dark:border-slate-800 text-center space-y-5 sm:space-y-6"
+              initial={{ scale: 0.95, opacity: 0 }} 
+              animate={{ scale: 1, opacity: 1 }} 
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-white dark:bg-slate-900 rounded-2xl p-5 w-full max-w-xs shadow-xl border border-slate-200 dark:border-slate-800 text-center space-y-4"
             >
-              <div className="space-y-1">
-                <h4 className="text-[10px] sm:text-xs font-black text-emerald-600 uppercase tracking-widest">Ingresar Cantidad</h4>
-                <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight">{showWeightModal.nombre}</h3>
+              <div className="space-y-0.5">
+                <span className="text-[11px] font-semibold text-emerald-600 uppercase">Ingresar Peso</span>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">{showWeightModal.nombre}</h3>
               </div>
 
               <div className="relative">
@@ -678,27 +693,37 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                   value={tempWeight}
                   onChange={e => setTempWeight(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && confirmWeight()}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-emerald-500/30 rounded-2xl sm:rounded-3xl py-4 sm:py-6 text-4xl sm:text-5xl font-black font-mono text-center focus:border-emerald-500 focus:outline-none transition-all text-slate-950 dark:text-white"
+                  className="w-full bg-slate-50 dark:bg-slate-950 border-2 border-emerald-500/40 rounded-xl py-3 text-3xl font-bold font-mono text-center focus:border-emerald-500 focus:outline-none transition-all text-slate-950 dark:text-white"
                 />
-                <span className="absolute right-4 sm:right-6 top-1/2 -translate-y-1/2 text-xl sm:text-2xl font-black text-slate-300">kg</span>
+                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">kg</span>
               </div>
 
               {/* QUICK WEIGHT BUTTONS */}
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-4 gap-1.5">
                 {[0.5, 1, 2, 5].map(w => (
                   <button
                     key={w}
                     onClick={() => setTempWeight(w.toString())}
-                    className="bg-slate-100 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white py-2 rounded-xl text-xs font-black transition-all cursor-pointer"
+                    className="bg-slate-100 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer"
                   >
                     {w}kg
                   </button>
                 ))}
               </div>
 
-              <div className="flex gap-3">
-                <button onClick={() => setShowWeightModal(null)} className="flex-1 py-4 text-xs font-black uppercase text-slate-400 hover:text-slate-600 cursor-pointer">Cancelar</button>
-                <button onClick={confirmWeight} className="flex-[2] bg-emerald-600 hover:bg-emerald-500 text-white py-4 rounded-2xl text-xs font-black uppercase tracking-widest shadow-lg shadow-emerald-950/20 cursor-pointer">Agregar</button>
+              <div className="flex gap-2 pt-1">
+                <button 
+                  onClick={() => setShowWeightModal(null)} 
+                  className="flex-1 py-2 text-xs font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button 
+                  onClick={confirmWeight} 
+                  className="flex-[2] bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Agregar
+                </button>
               </div>
             </motion.div>
           </div>
@@ -708,43 +733,55 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       {/* MODAL: OTROS INPUT */}
       <AnimatePresence>
         {showOtrosModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
             <motion.div
-              initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
-              className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-8 w-full max-sm shadow-2xl border border-slate-100 dark:border-slate-800 space-y-5"
+              initial={{ scale: 0.95, opacity: 0 }} 
+              animate={{ scale: 1, opacity: 1 }} 
+              exit={{ scale: 0.95, opacity: 0 }}
+              className="bg-white dark:bg-slate-900 rounded-2xl p-5 w-full max-w-xs shadow-xl border border-slate-200 dark:border-slate-800 space-y-4"
             >
-              <h3 className="text-xl font-black text-slate-900 dark:text-white uppercase tracking-tight text-center">Producto Genérico</h3>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white text-center">Otro Producto</h3>
 
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Descripción</label>
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-500">Descripción</label>
                   <input
                     type="text"
                     value={otrosDesc}
                     onChange={e => setOtrosDesc(e.target.value)}
-                    placeholder="Ej. Refresco, Papas..."
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl py-3 px-4 text-sm font-bold focus:border-emerald-500 focus:outline-none transition-all text-slate-900 dark:text-white"
+                    placeholder="Ej. Bebida, Salsa..."
+                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-2 px-3 text-xs font-medium focus:border-emerald-500 focus:outline-none transition-all text-slate-900 dark:text-white"
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Precio Unitario ($)</label>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-500">Precio Unitario ($)</label>
                   <div className="relative">
-                    <DollarSign className="absolute left-3 top-3 w-4 h-4 text-emerald-600" />
+                    <DollarSign className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-emerald-600" />
                     <input
                       type="number"
                       inputMode="decimal"
                       value={otrosPrecio}
                       onChange={e => setOtrosPrecio(e.target.value)}
                       placeholder="0.00"
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl py-3 pl-9 pr-4 text-sm font-black font-mono focus:border-emerald-500 focus:outline-none transition-all text-slate-900 dark:text-white"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-2 pl-8 pr-3 text-xs font-bold font-mono focus:border-emerald-500 focus:outline-none transition-all text-slate-900 dark:text-white"
                     />
                   </div>
                 </div>
               </div>
 
-              <div className="flex gap-3 pt-2">
-                <button onClick={() => setShowOtrosModal(false)} className="flex-1 py-4 text-xs font-black uppercase text-slate-400 hover:text-slate-600 cursor-pointer">Cancelar</button>
-                <button onClick={handleAddOtros} className="flex-[2] bg-emerald-600 hover:bg-emerald-500 text-white py-4 rounded-2xl text-xs font-black uppercase tracking-widest shadow-lg shadow-emerald-950/20 cursor-pointer">Agregar al Ticket</button>
+              <div className="flex gap-2 pt-1">
+                <button 
+                  onClick={() => setShowOtrosModal(false)} 
+                  className="flex-1 py-2 text-xs font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button 
+                  onClick={handleAddOtros} 
+                  className="flex-[2] bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Agregar al Ticket
+                </button>
               </div>
             </motion.div>
           </div>

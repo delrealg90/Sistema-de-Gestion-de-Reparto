@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.torticontrol.pro',
+  appId: 'com.torticontrol.app',
   appName: 'TControlPRO',
   webDir: 'dist',
   server: {
