@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfigGeneral, UserAccount, Tienda, POSItem, POSVentaDirecta, MovimientoInventario } from '../types';
-import { getLocalDateString, getStockMostrador, saveStockMostrador, getInventoryMovements, saveInventoryMovements } from '../utils/storage';
+import { getLocalDateString, getStockMostrador, saveStockMostrador, getInventoryMovements, saveInventoryMovements, enqueueSyncOperation } from '../utils/storage';
 import { getToken } from '../lib/firebase';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type { ProcessTransactionPayload } from '../workers/posTransaction.worker';
@@ -174,6 +174,8 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
   const [otrosDesc, setOtrosDesc] = useState('');
   const [otrosPrecio, setOtrosPrecio] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const isProcessingRef = useRef(false);
   const [lastSale, setLastSale] = useState<POSVentaDirecta | null>(null);
 
   // Dedicated Web Worker Ref for background off-thread transaction processing
@@ -359,19 +361,22 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
   // Prevents any main thread blocking or frame drops during checkout
   // =========================================================================
   const handleCheckout = useCallback(async () => {
-    if (cart.length === 0 || isSaving) return;
+    // Instant double-click and concurrent transaction lock
+    if (isProcessingRef.current || isSaving || cart.length === 0) return;
 
     if (metodoPago === 'EFECTIVO' && numericPagoCon < total) {
-      alert(`El monto recibido es insuficiente. Faltan $${falta.toFixed(2)}`);
+      setCheckoutError(`El monto recibido es insuficiente. Faltan $${falta.toFixed(2)}`);
       return;
     }
 
     if (metodoPago === 'CREDITO' && !clienteSeleccionado) {
-      alert('Por favor selecciona un cliente para la venta a crédito.');
+      setCheckoutError('Por favor selecciona un cliente para la venta a crédito.');
       return;
     }
 
+    isProcessingRef.current = true;
     setIsSaving(true);
+    setCheckoutError(null);
 
     // Freeze snapshot data synchronously before entering frames
     const cartSnapshot = [...cart];
@@ -424,6 +429,23 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
         setClienteSeleccionado(null);
         setBusquedaCliente('');
         setIsSaving(false);
+        isProcessingRef.current = false;
+        setCheckoutError(null);
+
+        // If not synced, queue for smart retries in chronological order
+        if (!nuevaVenta.synced) {
+          try {
+            enqueueSyncOperation({
+              tenantId: effectiveTenantId,
+              entity: 'pos_venta',
+              entityId: nuevaVenta.id,
+              operation: 'CREATE',
+              payload: nuevaVenta
+            }, effectiveTenantId);
+          } catch (qErr) {
+            console.warn('Error al encolar venta para sincronización offline:', qErr);
+          }
+        }
 
         // Step B: Following animation frame updates local cache and dispatches callbacks without blocking UI
         requestAnimationFrame(() => {
@@ -540,32 +562,87 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
       const worker = workerRef.current;
       if (worker) {
         const messageId = 'txn_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
+        let finished = false;
+
+        const cleanup = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(workerTimeout);
+          worker.removeEventListener('message', handleWorkerMessage);
+          worker.removeEventListener('error', handleWorkerError);
+        };
+
+        // 5-second safety timeout to guarantee that UI is NEVER trapped in an infinite loading state
+        const workerTimeout = setTimeout(() => {
+          console.warn('[POS Worker] Tiempo de espera de 5s excedido; procediendo con guardado local seguro.');
+          cleanup();
+          try {
+            const { venta, updatedStock, inventoryMovements } = processLocally();
+            commitSale(venta, updatedStock, inventoryMovements);
+          } catch (timeoutErr: any) {
+            isProcessingRef.current = false;
+            setIsSaving(false);
+            setCheckoutError('El proceso tomó demasiado tiempo. Por favor verifica los datos e intenta nuevamente.');
+          }
+        }, 5000);
+
         const handleWorkerMessage = (e: MessageEvent) => {
-          if (e.data && e.data.id === messageId) {
-            worker.removeEventListener('message', handleWorkerMessage);
-            if (e.data.success) {
-              const { venta, updatedStock, inventoryMovements, stockWarnings } = e.data;
-              if (stockWarnings && stockWarnings.length > 0) {
-                console.info('Avisos de inventario emitidos por el Web Worker:', stockWarnings);
-              }
-              commitSale(venta, updatedStock, inventoryMovements);
-            } else {
-              setIsSaving(false);
-              alert(e.data.error || 'Error al procesar la venta en el Web Worker.');
+          if (!e.data || e.data.id !== messageId) return;
+          cleanup();
+
+          // Explicitly check for status 'exito' or 'error'
+          if (e.data.status === 'exito' || e.data.success === true) {
+            const { venta, updatedStock, inventoryMovements, stockWarnings } = e.data;
+            if (stockWarnings && stockWarnings.length > 0) {
+              console.info('Avisos de inventario emitidos por el Web Worker:', stockWarnings);
             }
+            commitSale(venta, updatedStock, inventoryMovements);
+          } else {
+            isProcessingRef.current = false;
+            setIsSaving(false);
+            const errorMsg = e.data.error || 'Error al procesar la venta en el Web Worker.';
+            setCheckoutError(errorMsg);
+          }
+        };
+
+        const handleWorkerError = (err: any) => {
+          cleanup();
+          console.error('[POS Worker Error]', err);
+          try {
+            const { venta, updatedStock, inventoryMovements } = processLocally();
+            commitSale(venta, updatedStock, inventoryMovements);
+          } catch (errFallback) {
+            isProcessingRef.current = false;
+            setIsSaving(false);
+            setCheckoutError('Ocurrió un error inesperado al procesar la venta. Intente de nuevo.');
           }
         };
 
         worker.addEventListener('message', handleWorkerMessage);
-        worker.postMessage({
-          type: 'PROCESS_TRANSACTION',
-          id: messageId,
-          payload
-        });
+        worker.addEventListener('error', handleWorkerError);
+
+        try {
+          worker.postMessage({
+            type: 'PROCESS_TRANSACTION',
+            id: messageId,
+            payload
+          });
+        } catch (postErr) {
+          cleanup();
+          console.warn('[POS Worker] postMessage falló, usando procesador local:', postErr);
+          const { venta, updatedStock, inventoryMovements } = processLocally();
+          commitSale(venta, updatedStock, inventoryMovements);
+        }
       } else {
         // Run non-blocking pipeline fallback
-        const { venta, updatedStock, inventoryMovements } = processLocally();
-        commitSale(venta, updatedStock, inventoryMovements);
+        try {
+          const { venta, updatedStock, inventoryMovements } = processLocally();
+          commitSale(venta, updatedStock, inventoryMovements);
+        } catch (err: any) {
+          isProcessingRef.current = false;
+          setIsSaving(false);
+          setCheckoutError(err?.message || 'Error al procesar la venta localmente.');
+        }
       }
     });
   }, [cart, isSaving, metodoPago, numericPagoCon, total, falta, clienteSeleccionado, todayStr, user, onRegistrarVenta]);
@@ -932,12 +1009,36 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">Cobrar Venta</h3>
                   <p className="text-xs text-slate-500 font-mono">Total a liquidar: <strong className="text-slate-900 dark:text-white">${total.toFixed(2)}</strong></p>
                 </div>
-                <button onClick={() => setStep('CATALOG')} className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer">
+                <button 
+                  disabled={isSaving}
+                  onClick={() => {
+                    setCheckoutError(null);
+                    setStep('CATALOG');
+                  }} 
+                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                >
                   <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="p-4 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar">
+              {/* ERROR NOTIFICATION BANNER */}
+              {checkoutError && (
+                <div className="mx-4 mt-3 p-3 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-xl flex items-start justify-between gap-2 text-rose-700 dark:text-rose-300">
+                  <div className="text-xs leading-relaxed font-medium">
+                    <strong className="font-bold">Aviso: </strong>
+                    {checkoutError}
+                  </div>
+                  <button 
+                    onClick={() => setCheckoutError(null)}
+                    className="p-0.5 text-rose-500 hover:text-rose-700 cursor-pointer shrink-0"
+                    title="Cerrar aviso"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              <div className={`p-4 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar transition-opacity ${isSaving ? 'pointer-events-none opacity-60 select-none' : ''}`}>
                 {/* PAYMENT METHOD SELECTOR (MEMOIZED) */}
                 <div className="grid grid-cols-4 gap-2">
                   {renderedPaymentMethods}
@@ -951,8 +1052,9 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                         <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Efectivo Recibido</label>
                         <button
                           type="button"
+                          disabled={isSaving}
                           onClick={handleSetExactCash}
-                          className="bg-emerald-100 dark:bg-emerald-950/60 hover:bg-emerald-200 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-bold px-2.5 py-1 rounded-lg text-xs transition-colors cursor-pointer flex items-center gap-1"
+                          className="bg-emerald-100 dark:bg-emerald-950/60 hover:bg-emerald-200 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-bold px-2.5 py-1 rounded-lg text-xs transition-colors cursor-pointer flex items-center gap-1 disabled:opacity-50"
                         >
                           <span>Exacto</span>
                           <span className="font-mono">(${total.toFixed(2)})</span>
@@ -971,8 +1073,9 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                         {pagoCon !== '' && (
                           <button
                             type="button"
+                            disabled={isSaving}
                             onClick={() => setPagoCon('')}
-                            className="ml-auto text-slate-400 hover:text-rose-500 text-[11px] font-bold px-1.5 py-1 cursor-pointer"
+                            className="ml-auto text-slate-400 hover:text-rose-500 text-[11px] font-bold px-1.5 py-1 cursor-pointer disabled:opacity-50"
                           >
                             Borrar
                           </button>
@@ -984,12 +1087,13 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                       <DollarSign className="absolute left-3.5 top-3 w-5 h-5 text-emerald-600" />
                       <input
                         autoFocus
+                        disabled={isSaving}
                         type="text"
                         inputMode="decimal"
                         value={pagoCon}
                         onChange={e => setPagoCon(e.target.value)}
                         placeholder="0.00"
-                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl py-2.5 pl-10 pr-4 text-xl font-bold font-mono focus:border-emerald-500 focus:outline-none transition-all dark:text-white"
+                        className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl py-2.5 pl-10 pr-4 text-xl font-bold font-mono focus:border-emerald-500 focus:outline-none transition-all dark:text-white disabled:opacity-60"
                       />
                     </div>
 
@@ -1022,11 +1126,12 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                   <div className="space-y-2 pt-1">
                     <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Seleccionar Cliente a Cuenta</label>
                     <input
+                      disabled={isSaving}
                       type="text"
                       value={busquedaCliente}
                       onChange={e => setBusquedaCliente(e.target.value)}
                       placeholder="Buscar por nombre o dirección..."
-                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-2 px-3 text-xs font-medium focus:border-blue-500 focus:outline-none transition-all text-slate-900 dark:text-white"
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-2 px-3 text-xs font-medium focus:border-blue-500 focus:outline-none transition-all text-slate-900 dark:text-white disabled:opacity-60"
                     />
                     <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
                       {renderedClientesList}
@@ -1048,16 +1153,20 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                 <button
                   disabled={isSaving || (metodoPago === 'EFECTIVO' && numericPagoCon < total) || (metodoPago === 'CREDITO' && !clienteSeleccionado)}
                   onClick={handleCheckout}
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-50 text-white py-3 px-4 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  className={`w-full py-3.5 px-4 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2.5 shadow-sm ${
+                    isSaving 
+                      ? 'bg-slate-700 dark:bg-slate-800 text-slate-200 cursor-not-allowed opacity-90' 
+                      : 'bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed text-white cursor-pointer'
+                  }`}
                 >
                   {isSaving ? (
                     <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Procesando venta en segundo plano...</span>
+                      <RefreshCw className="w-5 h-5 animate-spin text-emerald-400" />
+                      <span className="tracking-wide">Procesando venta...</span>
                     </>
                   ) : (
                     <>
-                      <CheckCircle2 className="w-4 h-4" />
+                      <CheckCircle2 className="w-5 h-5" />
                       <span>Completar Venta</span>
                     </>
                   )}

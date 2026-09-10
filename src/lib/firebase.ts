@@ -40,7 +40,7 @@ import {
   where
 } from 'firebase/firestore';
 import { Tienda, RepartoDia, ConfigGeneral, UserAccount, Tenant, POSVentaDirecta, SyncOperation } from '../types';
-import { getScopedKey, getSyncQueue, updateSyncOperation } from '../utils/storage';
+import { getScopedKey, getSyncQueue, updateSyncOperation, markPOSSaleAsSyncedLocally, pruneSyncQueue } from '../utils/storage';
 import { withTimeout } from '../utils/asyncUtils';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -440,38 +440,159 @@ export async function clearCollection(colName: string, tenantId: string) {
   }
 }
 
+let isSyncQueueProcessing = false;
+
 export async function processPOSSyncQueue(
   tenantId: string, 
   userId?: string
 ): Promise<{ processed: number; failed: number }> {
-  if (!tenantId) return { processed: 0, failed: 0 };
-  const queue = getSyncQueue(tenantId);
-  const pending = queue.filter(op => op.status === 'PENDIENTE' || op.status === 'ERROR');
-  if (pending.length === 0) return { processed: 0, failed: 0 };
-
-  let processed = 0;
-  let failed = 0;
-
-  for (const op of pending) {
-    if (op.entity === 'pos_venta') {
-      try {
-        updateSyncOperation(op.operationId, { status: 'SINCRONIZANDO', attempts: op.attempts + 1 }, tenantId);
-        const res = await setFirebasePOSSale(op.payload, tenantId, userId);
-        if (res.success) {
-          updateSyncOperation(op.operationId, { status: 'SINCRONIZADA' }, tenantId);
-          processed++;
-        } else {
-          updateSyncOperation(op.operationId, { status: 'ERROR', lastError: res.error }, tenantId);
-          failed++;
-        }
-      } catch (err) {
-        updateSyncOperation(op.operationId, { status: 'ERROR', lastError: String(err) }, tenantId);
-        failed++;
-      }
-    }
+  if (!tenantId || isSyncQueueProcessing) return { processed: 0, failed: 0 };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { processed: 0, failed: 0 };
   }
 
-  return { processed, failed };
+  isSyncQueueProcessing = true;
+  try {
+    const queue = getSyncQueue(tenantId);
+    const now = Date.now();
+    
+    // Filter pending/error items and sort STRICTLY in chronological order (oldest first)
+    const pending = queue
+      .filter(op => {
+        if (op.status === 'PENDIENTE' || op.status === 'ERROR') {
+          // If a backoff delay is scheduled, check if window has passed
+          if (op.nextRetryAt && now < op.nextRetryAt) {
+            return false;
+          }
+          return true;
+        }
+        return false;
+      })
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+    if (pending.length === 0) {
+      pruneSyncQueue(tenantId);
+      return { processed: 0, failed: 0 };
+    }
+
+    let processed = 0;
+    let failed = 0;
+
+    for (const op of pending) {
+      // If network was lost while iterating, gracefully pause queue
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        break;
+      }
+
+      const nextAttempts = (op.attempts || 0) + 1;
+      updateSyncOperation(op.operationId, { status: 'SINCRONIZANDO', attempts: nextAttempts }, tenantId);
+
+      try {
+        let isSuccess = false;
+        let errorMessage: string | undefined;
+
+        if (op.entity === 'pos_venta') {
+          const res = await setFirebasePOSSale(op.payload, tenantId, userId);
+          isSuccess = res.success;
+          errorMessage = res.error;
+          if (isSuccess) {
+            markPOSSaleAsSyncedLocally(op.entityId, tenantId);
+          }
+        } else if (op.entity === 'reparto') {
+          try {
+            await setFirebaseReparto(op.payload, tenantId, userId);
+            isSuccess = true;
+          } catch (repErr: any) {
+            isSuccess = false;
+            errorMessage = repErr?.message || String(repErr);
+          }
+        } else {
+          // Generic entities
+          isSuccess = true;
+        }
+
+        if (isSuccess) {
+          updateSyncOperation(op.operationId, { 
+            status: 'SINCRONIZADA', 
+            lastError: undefined 
+          }, tenantId);
+          processed++;
+
+          // Dispatch event to inform UI components about newly synced transaction
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('t_control_sync_completed', {
+              detail: { entity: op.entity, id: op.entityId, operationId: op.operationId }
+            }));
+          }
+        } else {
+          failed++;
+          // Exponential backoff with random jitter (2s, 4s, 8s, 16s... up to 60s)
+          const baseDelay = Math.min(60000, 2000 * Math.pow(2, Math.min(nextAttempts - 1, 5)));
+          const jitter = Math.floor(Math.random() * 1200);
+          const nextRetryAt = Date.now() + baseDelay + jitter;
+
+          updateSyncOperation(op.operationId, { 
+            status: 'ERROR', 
+            nextRetryAt, 
+            lastError: errorMessage 
+          }, tenantId);
+
+          // If error was connectivity-related, halt batch to prevent request spam
+          if (errorMessage && (errorMessage.includes('network') || errorMessage.includes('offline') || errorMessage.includes('unavailable'))) {
+            break;
+          }
+        }
+      } catch (err: any) {
+        failed++;
+        const baseDelay = Math.min(60000, 2000 * Math.pow(2, Math.min(nextAttempts - 1, 5)));
+        const jitter = Math.floor(Math.random() * 1200);
+        updateSyncOperation(op.operationId, { 
+          status: 'ERROR', 
+          nextRetryAt: Date.now() + baseDelay + jitter,
+          lastError: err?.message || String(err) 
+        }, tenantId);
+      }
+    }
+
+    pruneSyncQueue(tenantId);
+    return { processed, failed };
+  } finally {
+    isSyncQueueProcessing = false;
+  }
+}
+
+/**
+ * Smart Queue Listener: automatically flushes the queue when network reconnects (online event)
+ * and periodically checks with exponential backoff.
+ */
+export function initSmartSyncQueueListener(tenantId: string, userId?: string): () => void {
+  if (typeof window === 'undefined' || !tenantId) return () => {};
+
+  const handleOnline = () => {
+    console.info('[SmartSync] Conexión recuperada. Vaciando cola de sincronización en orden cronológico...');
+    processPOSSyncQueue(tenantId, userId).catch(err => {
+      console.warn('[SmartSync] Error al procesar cola tras recuperar red:', err);
+    });
+  };
+
+  window.addEventListener('online', handleOnline);
+
+  // Periodic interval (every 25 seconds) to retry backed-off transactions
+  const intervalId = setInterval(() => {
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      processPOSSyncQueue(tenantId, userId).catch(() => {});
+    }
+  }, 25000);
+
+  // Initial trigger if already online
+  if (typeof navigator !== 'undefined' && navigator.onLine) {
+    processPOSSyncQueue(tenantId, userId).catch(() => {});
+  }
+
+  return () => {
+    window.removeEventListener('online', handleOnline);
+    clearInterval(intervalId);
+  };
 }
 
 export async function clearAllFirebaseRepartos(tenantId: string, userId?: string) {

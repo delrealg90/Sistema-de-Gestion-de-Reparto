@@ -370,6 +370,36 @@ export function updateSyncOperation(
   saveSyncQueue(updatedQueue, effectiveTenantId);
 }
 
+export function pruneSyncQueue(tenantId?: string): void {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const queue = getSyncQueue(effectiveTenantId);
+  const oneDayAgo = Date.now() - (24 * 60 * 60 * 1000);
+  const filtered = queue.filter(op => {
+    if (op.status === 'SINCRONIZADA') {
+      return new Date(op.createdAt).getTime() > oneDayAgo;
+    }
+    return true;
+  });
+  if (filtered.length !== queue.length) {
+    saveSyncQueue(filtered, effectiveTenantId);
+  }
+}
+
+export function markPOSSaleAsSyncedLocally(saleId: string, tenantId?: string): void {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const currentSales = getPOSSales(effectiveTenantId);
+  const idx = currentSales.findIndex(s => s.id === saleId);
+  if (idx !== -1) {
+    currentSales[idx] = {
+      ...currentSales[idx],
+      synced: true,
+      syncStatus: 'SINCRONIZADA',
+      lastSyncedAt: new Date().toISOString()
+    };
+    savePOSSales(currentSales, effectiveTenantId);
+  }
+}
+
 // -------------------------------------------------------------------------
 // Inventario Mostrador: Movimientos e Idempotencia por ventaId
 // -------------------------------------------------------------------------

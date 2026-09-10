@@ -32,6 +32,7 @@ export interface ProcessTransactionPayload {
 }
 
 export interface WorkerSuccessResponse {
+  status: 'exito';
   success: true;
   venta: POSVentaDirecta;
   updatedStock: Record<string, number>;
@@ -47,9 +48,10 @@ export interface WorkerSuccessResponse {
 }
 
 export interface WorkerErrorResponse {
+  status: 'error';
   success: false;
   error: string;
-  code?: 'INSUFFICIENT_FUNDS' | 'INSUFFICIENT_STOCK' | 'INVALID_CART' | 'PROCESSING_ERROR';
+  code?: 'INSUFFICIENT_FUNDS' | 'INSUFFICIENT_STOCK' | 'INVALID_CART' | 'PROCESSING_ERROR' | 'TIMEOUT' | 'UNKNOWN';
   missing?: number;
   details?: any;
 }
@@ -206,6 +208,7 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
 
       if (!cart || cart.length === 0) {
         const errorResponse: WorkerErrorResponse = {
+          status: 'error',
           success: false,
           code: 'INVALID_CART',
           error: 'El carrito de compras está vacío.'
@@ -266,6 +269,7 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
         if (numericPagoCon < total) {
           const missing = Math.round((total - numericPagoCon) * 100) / 100;
           const errorResponse: WorkerErrorResponse = {
+            status: 'error',
             success: false,
             code: 'INSUFFICIENT_FUNDS',
             error: `El importe recibido ($${numericPagoCon.toFixed(2)}) es menor al total ($${total.toFixed(2)}).`,
@@ -290,6 +294,7 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
       if (kgTortilla > availableTortilla) {
         if (strictInventory) {
           const errorResponse: WorkerErrorResponse = {
+            status: 'error',
             success: false,
             code: 'INSUFFICIENT_STOCK',
             error: `Inventario insuficiente: Tortilla solicitada (${kgTortilla.toFixed(2)} kg) supera disponible (${availableTortilla.toFixed(2)} kg).`
@@ -304,6 +309,7 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
       if (kgMasa > availableMasa) {
         if (strictInventory) {
           const errorResponse: WorkerErrorResponse = {
+            status: 'error',
             success: false,
             code: 'INSUFFICIENT_STOCK',
             error: `Inventario insuficiente: Masa solicitada (${kgMasa.toFixed(2)} kg) supera disponible (${availableMasa.toFixed(2)} kg).`
@@ -318,6 +324,7 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
       if (pzTotopos > availableTotopos) {
         if (strictInventory) {
           const errorResponse: WorkerErrorResponse = {
+            status: 'error',
             success: false,
             code: 'INSUFFICIENT_STOCK',
             error: `Inventario insuficiente: Totopos solicitados (${pzTotopos}) superan disponible (${availableTotopos}).`
@@ -435,6 +442,7 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
 
       // 8. RESPUESTA AL HILO PRINCIPAL
       const response: WorkerSuccessResponse = {
+        status: 'exito',
         success: true,
         venta: nuevaVenta,
         updatedStock,
@@ -447,11 +455,12 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
       self.postMessage({ id, ...response });
     } catch (err: any) {
       const errorResponse: WorkerErrorResponse = {
+        status: 'error',
         success: false,
         code: 'PROCESSING_ERROR',
         error: err?.message || 'Error inesperado durante el procesamiento de la venta en el Web Worker.'
       };
-      self.postMessage({ id: (message as any).id, ...errorResponse });
+      self.postMessage({ id: (message as any)?.id || 'unknown', ...errorResponse });
     }
   } else if (message.type === 'CALCULATE_TOTALS') {
     const { id, payload } = message;
@@ -472,15 +481,30 @@ self.onmessage = async (e: MessageEvent<WorkerMessage>) => {
 
       self.postMessage({
         id,
+        status: 'exito',
         success: true,
         totals: { subtotal, total, cambio, falta }
       });
     } catch (err: any) {
       self.postMessage({
         id,
+        status: 'error',
         success: false,
         error: err?.message || 'Error al calcular totales'
       });
     }
   }
 };
+
+// Global uncaught error handler for the worker to guarantee notification to host if an unhandled crash occurs
+self.addEventListener('error', (event) => {
+  try {
+    self.postMessage({
+      id: 'worker_uncaught_error',
+      status: 'error',
+      success: false,
+      code: 'PROCESSING_ERROR',
+      error: event.message || 'Error interno no capturado en Web Worker.'
+    });
+  } catch {}
+});

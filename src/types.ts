@@ -247,12 +247,13 @@ export interface MovimientoCaja {
 export interface SyncOperation {
   operationId: string;
   tenantId: string;
-  entity: 'pos_venta' | 'movimiento_inventario' | 'movimiento_caja';
+  entity: 'pos_venta' | 'movimiento_inventario' | 'movimiento_caja' | 'reparto';
   entityId: string;
   operation: 'CREATE' | 'UPDATE' | 'DELETE';
   payload: any;
   createdAt: string;
   status: 'PENDIENTE' | 'SINCRONIZANDO' | 'SINCRONIZADA' | 'ERROR';
   attempts: number;
+  nextRetryAt?: number;
   lastError?: string;
 }
