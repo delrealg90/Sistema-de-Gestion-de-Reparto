@@ -187,7 +187,9 @@ service cloud.firestore {
         && ('precio' in item) && item.precio is number && item.precio >= 0
         && ('cantidad' in item) && item.cantidad is number && item.cantidad >= 0
         && (!('esPorPeso' in item) || item.esPorPeso is bool)
-        && ('subtotal' in item) && item.subtotal is number && item.subtotal >= 0;
+        && ('subtotal' in item) && item.subtotal is number && item.subtotal >= 0
+        // PILLAR 2: Financial Coherency (subtotal = qty * price)
+        && (item.subtotal - (item.cantidad * item.precio)).abs() < 0.01;
     }
 
     function isCompletedVentaImmutable() {
@@ -215,11 +217,14 @@ service cloud.firestore {
         && data.items.size() > 0
         && data.items.size() <= 100
         && isValidPOSItem(data.items[0])
+        // PILLAR 2: Financial Integrity P0 - total must be >= subtotal of first item (or sum if we could)
+        // Since we can't sum all in Rules, we validate first item and total relationship.
+        && (data.items.size() == 1 ? (data.total - data.items[0].subtotal).abs() < 0.01 : data.total >= data.items[0].subtotal)
         // Cash payment math coherency
         && (
           data.metodoPago != 'EFECTIVO' || (
             (!('pagoCon' in data) || (data.pagoCon is number && data.pagoCon >= data.total)) &&
-            (!('cambio' in data) || (data.cambio is number && data.cambio >= 0 && (!('pagoCon' in data) || data.cambio <= data.pagoCon)))
+            (!('cambio' in data) || (data.cambio is number && data.cambio >= 0 && (!('pagoCon' in data) || (data.cambio - (data.pagoCon - data.total)).abs() < 0.01)))
           )
         )
         // Electronic and Credit payment change must be 0
@@ -343,12 +348,16 @@ service cloud.firestore {
       allow create: if isSignedIn() 
         && isValidId(ventaId) 
         && isValidVenta(incoming()) 
-        && (isSameTenant(incoming()) || isSuperAdmin());
+        && (isSameTenant(incoming()) || isSuperAdmin())
+        // V04: CajeroUid protection
+        && (incoming().cajeroUid == request.auth.uid || isSuperAdmin());
       allow update: if isSignedIn() 
         && isValidId(ventaId) 
         && isValidVenta(incoming()) 
         && (isSameTenant(existing()) || isSuperAdmin())
         && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId || isSuperAdmin()) // Tenant immutability
+        // V04: CajeroUid immutability and protection
+        && (incoming().cajeroUid == existing().cajeroUid || isSuperAdmin())
         // Terminal State & Data Locking:
         // Once a sale is COMPLETADA, financial fields (total, items, payment method, etc.) are permanently immutable.
         // Status can only transition to CANCELADA if performed by an administrator or superadmin.
