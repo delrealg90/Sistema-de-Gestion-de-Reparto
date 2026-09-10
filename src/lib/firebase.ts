@@ -132,6 +132,29 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
+/**
+ * Sanitiza recursivamente cualquier objeto para Firestore, eliminando campos 'undefined'.
+ * Firestore arroja un error crítico fatal si algún campo es 'undefined'.
+ */
+export function sanitizeForFirestore<T>(obj: T): T {
+  if (obj === null || obj === undefined || typeof obj !== 'object') {
+    return obj;
+  }
+  if (Array.isArray(obj)) {
+    return obj.map(item => sanitizeForFirestore(item)) as unknown as T;
+  }
+  const result: Record<string, any> = {};
+  for (const [key, value] of Object.entries(obj as Record<string, any>)) {
+    if (value === undefined) continue;
+    if (value !== null && typeof value === 'object') {
+      result[key] = sanitizeForFirestore(value);
+    } else {
+      result[key] = value;
+    }
+  }
+  return result as T;
+}
+
 // Collections definitions
 // Note: CONFIG_DOC_ID is now dynamic based on tenantId
 
@@ -166,7 +189,7 @@ export async function updateFirebaseConfig(config: ConfigGeneral, tenantId: stri
   payload.tenantId = tenantId;
 
   try {
-    await setDoc(configDocRef, payload, { merge: true });
+    await setDoc(configDocRef, sanitizeForFirestore(payload), { merge: true });
   } catch (error) {
     console.warn(`Firestore sync deferred for config/${tenantId}:`, error);
   }
@@ -203,7 +226,7 @@ export async function setFirebaseTienda(tienda: Tienda, tenantId: string, userId
     createdBy: activeUserId || 'unknown'
   };
   try {
-    await setDoc(tiendaDocRef, payload, { merge: true });
+    await setDoc(tiendaDocRef, sanitizeForFirestore(payload), { merge: true });
   } catch (error) {
     console.warn(`Firestore sync deferred for tiendas/${tienda.id}:`, error);
   }
@@ -249,7 +272,7 @@ export async function setFirebaseReparto(reparto: RepartoDia, tenantId: string, 
     createdBy: activeUserId || 'unknown'
   };
   try {
-    await setDoc(repartoDocRef, payload, { merge: true });
+    await setDoc(repartoDocRef, sanitizeForFirestore(payload), { merge: true });
   } catch (error) {
     console.warn(`Firestore sync deferred for repartos/${reparto.id}:`, error);
   }
@@ -300,7 +323,7 @@ export async function setFirebasePOSSale(
   };
 
   try {
-    await setDoc(ventaDocRef, payload, { merge: true });
+    await setDoc(ventaDocRef, sanitizeForFirestore(payload), { merge: true });
     return { success: true };
   } catch (error) {
     const errMsg = error instanceof Error ? error.message : String(error);
@@ -338,7 +361,7 @@ export async function setFirebaseProduccion(log: any, tenantId: string, userId?:
     userId: activeUserId || 'unknown',
     createdBy: activeUserId || 'unknown'
   };
-  await setDoc(docRef, payload, { merge: true });
+  await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
 }
 
 // 6. Sync COMPRAS
@@ -370,7 +393,7 @@ export async function setFirebaseCompra(compra: any, tenantId: string, userId?: 
     userId: activeUserId || 'unknown',
     createdBy: activeUserId || 'unknown'
   };
-  await setDoc(docRef, payload, { merge: true });
+  await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
 }
 
 // 7. Sync ACCOUNTS (Personal)

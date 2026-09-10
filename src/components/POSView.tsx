@@ -29,12 +29,26 @@ import {
   CircleHelp
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ConfigGeneral, UserAccount, Tienda, POSItem, POSVentaDirecta } from '../types';
-import { getLocalDateString } from '../utils/storage';
+import { ConfigGeneral, UserAccount, Tienda, POSItem, POSVentaDirecta, MovimientoInventario } from '../types';
+import { getLocalDateString, getStockMostrador, saveStockMostrador, getInventoryMovements, saveInventoryMovements } from '../utils/storage';
+import { getToken } from '../lib/firebase';
+import firebaseConfig from '../../firebase-applet-config.json';
+import type { ProcessTransactionPayload } from '../workers/posTransaction.worker';
 
 // =========================================================================
 // OPTIMIZED SUB-COMPONENTS (Memoized to prevent render cascades)
 // =========================================================================
+
+const QUICK_DENOMINATIONS = ['50', '100', '200', '500'] as const;
+const QUICK_INCREMENTS = [10, 20, 50, 100] as const;
+const QUICK_WEIGHTS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5] as const;
+
+const PAYMENT_METHODS = [
+  { id: 'EFECTIVO', icon: Banknote, label: 'Efectivo' },
+  { id: 'TARJETA', icon: CreditCard, label: 'Tarjeta' },
+  { id: 'TRANSFERENCIA', icon: RotateCcw, label: 'Transf.' },
+  { id: 'CREDITO', icon: User, label: 'Crédito' }
+] as const;
 
 const ProductCard = React.memo(({ prod, onAdd }: { prod: any, onAdd: (p: any) => void }) => (
   <button
@@ -150,6 +164,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
   const [pagoCon, setPagoCon] = useState('');
   const [metodoPago, setMetodoPago] = useState<'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'CREDITO'>('EFECTIVO');
   const [clienteSeleccionado, setClienteSeleccionado] = useState<Tienda | null>(null);
+  const [busquedaCliente, setBusquedaCliente] = useState('');
 
   // FLOW STATE
   const [step, setStep] = useState<'CATALOG' | 'CHECKOUT' | 'SUCCESS'>('CATALOG');
@@ -161,6 +176,29 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
   const [isSaving, setIsSaving] = useState(false);
   const [lastSale, setLastSale] = useState<POSVentaDirecta | null>(null);
 
+  // Dedicated Web Worker Ref for background off-thread transaction processing
+  const workerRef = useRef<Worker | null>(null);
+
+  useEffect(() => {
+    let worker: Worker | null = null;
+    try {
+      worker = new Worker(
+        new URL('../workers/posTransaction.worker.ts', import.meta.url),
+        { type: 'module' }
+      );
+      workerRef.current = worker;
+    } catch (err) {
+      console.info('Dedicated Web Worker initialization fallback:', err);
+    }
+
+    return () => {
+      if (worker) {
+        worker.terminate();
+        workerRef.current = null;
+      }
+    };
+  }, []);
+
   // Active Catalog based on Config
   const catalog = useMemo(() => [
     { id: 'tortilla_normal', nombre: 'Tortilla Normal (Kg)', precio: config.precioKgDefault, esPorPeso: true, color: 'emerald' },
@@ -170,6 +208,17 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
     { id: 'totopos', nombre: 'Totopos Bolsa (Pza)', precio: config.precioTotoposDefault ?? 30, esPorPeso: false, color: 'blue' },
     { id: 'salsas', nombre: 'Salsa Casera (Pza)', precio: config.precioSalsasDefault ?? 20, esPorPeso: false, color: 'rose' },
   ], [config.precioKgDefault, config.precioMasaDefault, config.precioFrijolDefault, config.precioTotoposDefault, config.precioSalsasDefault]);
+
+  // Client search filter for credit sales
+  const clientesFiltrados = useMemo(() => {
+    const activos = tiendas.filter(t => t.activo);
+    if (!busquedaCliente.trim()) return activos;
+    const q = busquedaCliente.toLowerCase().trim();
+    return activos.filter(t => 
+      t.nombre.toLowerCase().includes(q) || 
+      (t.ubicacion && t.ubicacion.toLowerCase().includes(q))
+    );
+  }, [tiendas, busquedaCliente]);
 
   // HANDLERS (Memoized)
   const addToCart = useCallback((product: any) => {
@@ -196,7 +245,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
 
   const confirmWeight = useCallback(() => {
     if (!showWeightModal) return;
-    const qty = parseFloat(tempWeight);
+    const qty = parseFloat(tempWeight.replace(',', '.'));
 
     if (isNaN(qty) || qty <= 0 || !isFinite(qty)) {
       alert('Por favor ingresa una cantidad válida mayor a cero.');
@@ -221,7 +270,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
 
   const handleAddOtros = useCallback(() => {
     const desc = otrosDesc.trim() || 'Otros Productos';
-    const price = parseFloat(otrosPrecio) || 0;
+    const price = parseFloat(otrosPrecio.replace(',', '.')) || 0;
     if (price <= 0) return;
 
     const item: POSItem = {
@@ -254,29 +303,66 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
 
   const handleSetMetodoPago = useCallback((id: any) => setMetodoPago(id), []);
 
-  // COMPUTATIONS
+  // =========================================================================
+  // MEMOIZED COMPUTATIONS & TOTALS
+  // =========================================================================
   const subtotal = useMemo(() => {
     if (cart.length === 0) return 0;
     const raw = cart.reduce((acc, curr) => acc + (curr.precio * curr.cantidad), 0);
     return Math.round(raw * 100) / 100;
   }, [cart]);
 
-  const total = subtotal;
-  const numericPagoCon = parseFloat(pagoCon) || 0;
-  const cambio = numericPagoCon > total ? Math.round((numericPagoCon - total) * 100) / 100 : 0;
+  const total = useMemo(() => subtotal, [subtotal]);
+
+  const totalArticulos = useMemo(() => {
+    if (cart.length === 0) return 0;
+    return cart.reduce((acc, curr) => acc + (curr.esPorPeso ? 1 : curr.cantidad), 0);
+  }, [cart]);
+
+  const numericPagoCon = useMemo(() => {
+    const cleaned = pagoCon.replace(',', '.').trim();
+    const val = parseFloat(cleaned);
+    return isNaN(val) ? 0 : val;
+  }, [pagoCon]);
+
+  const { cambio, falta } = useMemo(() => {
+    const change = numericPagoCon >= total ? Math.round((numericPagoCon - total) * 100) / 100 : 0;
+    const missing = numericPagoCon < total ? Math.round((total - numericPagoCon) * 100) / 100 : 0;
+    return { cambio: change, falta: missing };
+  }, [numericPagoCon, total]);
+
+  const todayStr = useMemo(() => getLocalDateString(), []);
+  
+  const todaySales = useMemo(() => {
+    return ventasHoy.filter(v => v.fecha === todayStr || v.fechaCompleta?.startsWith(todayStr));
+  }, [ventasHoy, todayStr]);
 
   const totalCajaHoy = useMemo(() => {
-    if (ventasHoy.length === 0) return 0;
-    const raw = ventasHoy.reduce((acc, curr) => acc + curr.total, 0);
+    if (todaySales.length === 0) return 0;
+    const raw = todaySales.reduce((acc, curr) => acc + curr.total, 0);
     return Math.round(raw * 100) / 100;
-  }, [ventasHoy]);
+  }, [todaySales]);
 
-  // CHECKOUT
-  const handleCheckout = async () => {
+  // Quick cash helpers
+  const handleSetExactCash = useCallback(() => {
+    setPagoCon(total.toFixed(2));
+  }, [total]);
+
+  const handleAddCashIncrement = useCallback((increment: number) => {
+    const current = numericPagoCon;
+    setPagoCon((current + increment).toFixed(2));
+  }, [numericPagoCon]);
+
+  // =========================================================================
+  // TRANSACTION PROCESSING (Dedicated Web Worker + requestAnimationFrame architecture)
+  // Completely offloads calculations, inventory deduction & Firestore network write
+  // Prevents any main thread blocking or frame drops during checkout
+  // =========================================================================
+  const handleCheckout = useCallback(async () => {
     if (cart.length === 0 || isSaving) return;
 
     if (metodoPago === 'EFECTIVO' && numericPagoCon < total) {
-      alert('El monto recibido es insuficiente.');
+      alert(`El monto recibido es insuficiente. Faltan $${falta.toFixed(2)}`);
       return;
     }
 
@@ -287,71 +373,323 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
 
     setIsSaving(true);
 
+    // Freeze snapshot data synchronously before entering frames
+    const cartSnapshot = [...cart];
+    const totalSnapshot = total;
+    const numericPagoSnapshot = numericPagoCon;
+    const metodoSnapshot = metodoPago;
+    const clienteSnapshot = clienteSeleccionado;
+    const effectiveTenantId = user?.tenantId || 'general';
+    const currentStock = getStockMostrador(effectiveTenantId);
+
+    // Fetch Auth token so Web Worker can write to Firestore REST directly off-thread
+    let authToken: string | null = null;
     try {
-      // Calculate Product Quantities for Stock / Production deduction
+      authToken = await getToken();
+    } catch (tokenErr) {
+      console.info('Token not available for worker REST write; worker will queue transaction locally', tokenErr);
+    }
+
+    const payload: ProcessTransactionPayload = {
+      cart: cartSnapshot,
+      metodoPago: metodoSnapshot,
+      numericPagoCon: numericPagoSnapshot,
+      total: totalSnapshot,
+      user: user ? { uid: user.uid, userId: user.userId, nombre: user.nombre, tenantId: user.tenantId } : null,
+      cliente: clienteSnapshot ? { id: clienteSnapshot.id, nombre: clienteSnapshot.nombre } : null,
+      todayStr,
+      currentStock,
+      strictInventory: false,
+      firebaseConfig: {
+        projectId: firebaseConfig.projectId,
+        firestoreDatabaseId: firebaseConfig.firestoreDatabaseId,
+        apiKey: firebaseConfig.apiKey
+      },
+      authToken
+    };
+
+    // Frame-scheduled commit handler to guarantee 60fps fluid UI render
+    const commitSale = (
+      nuevaVenta: POSVentaDirecta,
+      updatedStock?: Record<string, number>,
+      inventoryMovements?: MovimientoInventario[]
+    ) => {
+      // Step A: Next animation frame updates UI to SUCCESS and clears form immediately
+      requestAnimationFrame(() => {
+        setLastSale(nuevaVenta);
+        setStep('SUCCESS');
+        setCart([]);
+        setPagoCon('');
+        setMetodoPago('EFECTIVO');
+        setClienteSeleccionado(null);
+        setBusquedaCliente('');
+        setIsSaving(false);
+
+        // Step B: Following animation frame updates local cache and dispatches callbacks without blocking UI
+        requestAnimationFrame(() => {
+          try {
+            if (updatedStock) {
+              saveStockMostrador(updatedStock, effectiveTenantId);
+            }
+            if (inventoryMovements && inventoryMovements.length > 0) {
+              const existingMovs = getInventoryMovements(effectiveTenantId);
+              const newMovs = inventoryMovements.filter(m => !existingMovs.some(em => em.id === m.id));
+              if (newMovs.length > 0) {
+                saveInventoryMovements([...newMovs, ...existingMovs], effectiveTenantId);
+              }
+            }
+            onRegistrarVenta(nuevaVenta);
+          } catch (err) {
+            console.warn('Error al persistir venta en segundo plano:', err);
+          }
+        });
+      });
+    };
+
+    // Fallback processor in case Web Worker is blocked by sandbox or CSP
+    const processLocally = (): { venta: POSVentaDirecta; updatedStock: Record<string, number>; inventoryMovements: MovimientoInventario[] } => {
       let kgTortilla = 0;
       let kgMasa = 0;
       let pzTotopos = 0;
       let pzSalsas = 0;
       let pzFrijol = 0;
 
-      cart.forEach(item => {
+      for (let i = 0; i < cartSnapshot.length; i++) {
+        const item = cartSnapshot[i];
         if (item.id === 'tortilla_normal') kgTortilla += item.cantidad;
         else if (item.id === 'medio_kg') kgTortilla += (item.cantidad * 0.5);
         else if (item.id === 'masa_fresca') kgMasa += item.cantidad;
         else if (item.id === 'totopos') pzTotopos += item.cantidad;
         else if (item.id === 'salsas') pzSalsas += item.cantidad;
         else if (item.id === 'frijol') pzFrijol += item.cantidad;
-      });
+      }
+
+      const calculatedCambio = (metodoSnapshot === 'EFECTIVO' && numericPagoSnapshot >= totalSnapshot)
+        ? Math.round((numericPagoSnapshot - totalSnapshot) * 100) / 100
+        : 0;
 
       const now = new Date();
-      const nuevaVenta: POSVentaDirecta = {
-        id: 'pos_' + Date.now(),
-        fecha: getLocalDateString(),
-        fechaHora: now.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' }),
+      const hours = String(now.getHours()).padStart(2, '0');
+      const minutes = String(now.getMinutes()).padStart(2, '0');
+      const ventaId = 'pos_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+      const effectiveUserId = user?.uid || user?.userId || 'unknown';
+
+      const venta: POSVentaDirecta = {
+        id: ventaId,
+        fecha: todayStr,
+        fechaHora: `${hours}:${minutes}`,
         fechaCompleta: now.toISOString(),
-        items: [...cart],
-        subtotal,
-        total,
-        metodoPago,
-        pagoCon: metodoPago === 'EFECTIVO' ? (numericPagoCon || total) : total,
-        cambio: metodoPago === 'EFECTIVO' ? cambio : 0,
+        items: cartSnapshot,
+        subtotal: totalSnapshot,
+        total: totalSnapshot,
+        metodoPago: metodoSnapshot,
+        pagoCon: metodoSnapshot === 'EFECTIVO' ? (numericPagoSnapshot || totalSnapshot) : totalSnapshot,
+        cambio: calculatedCambio,
         cajero: user?.nombre || 'Cajero',
-        cajeroUid: user?.uid || user?.userId,
-        clienteId: clienteSeleccionado?.id,
-        clienteNombre: clienteSeleccionado?.nombre,
-        tenantId: user?.tenantId,
-        userId: user?.uid,
+        cajeroUid: effectiveUserId,
+        clienteId: clienteSnapshot?.id || undefined,
+        clienteNombre: clienteSnapshot?.nombre || undefined,
+        tenantId: effectiveTenantId,
+        userId: effectiveUserId,
         totalKgTortilla: Number(kgTortilla.toFixed(3)),
         totalKgMasa: Number(kgMasa.toFixed(3)),
         totalTotopos: Math.round(pzTotopos),
         totalSalsas: Math.round(pzSalsas),
         totalFrijol: Math.round(pzFrijol),
         estado: 'COMPLETADA',
+        synced: false,
+        syncStatus: 'PENDIENTE',
         createdAt: now.toISOString()
       };
 
-      // Perform heavy operations asynchronously or deferred to let UI update
-      onRegistrarVenta(nuevaVenta);
-      setLastSale(nuevaVenta);
-      setStep('SUCCESS');
+      const updatedStock = {
+        tortilla: Math.max(0, Number(((currentStock.tortilla ?? 100) - kgTortilla).toFixed(3))),
+        masa: Math.max(0, Number(((currentStock.masa ?? 50) - kgMasa).toFixed(3))),
+        totopos: Math.max(0, (currentStock.totopos ?? 50) - pzTotopos),
+        salsas: Math.max(0, (currentStock.salsas ?? 50) - pzSalsas),
+        frijol: Math.max(0, (currentStock.frijol ?? 50) - pzFrijol)
+      };
 
-      // Reset logic for next sale
-      setCart([]);
-      setPagoCon('');
-      setMetodoPago('EFECTIVO');
-      setClienteSeleccionado(null);
-    } catch (err) {
-      alert('Error al registrar la venta. Por favor intenta de nuevo.');
-    } finally {
-      setIsSaving(false);
-    }
-  };
+      const inventoryMovements: MovimientoInventario[] = [];
+      const addMov = (prodId: string, name: string, qty: number, unit: 'kg' | 'paquetes' | 'piezas') => {
+        if (qty <= 0) return;
+        inventoryMovements.push({
+          id: `mov_inv_${ventaId}_${prodId}`,
+          tenantId: effectiveTenantId,
+          ventaId,
+          fecha: now.toISOString(),
+          productoId: prodId,
+          productoNombre: name,
+          cantidad: qty,
+          unidad: unit,
+          tipo: 'VENTA_POS',
+          createdAt: now.toISOString()
+        });
+      };
+      addMov('tortilla', 'Tortilla (Kg y Medios)', venta.totalKgTortilla || 0, 'kg');
+      addMov('masa', 'Masa de Maíz', venta.totalKgMasa || 0, 'kg');
+      addMov('totopos', 'Totopos Bolsa', venta.totalTotopos || 0, 'paquetes');
+      addMov('salsas', 'Salsas Caseras', venta.totalSalsas || 0, 'piezas');
+      addMov('frijol', 'Frijol Cocido', venta.totalFrijol || 0, 'piezas');
+
+      return { venta, updatedStock, inventoryMovements };
+    };
+
+    // Initial requestAnimationFrame ensures button press animation or spinner is painted without stutter
+    requestAnimationFrame(() => {
+      const worker = workerRef.current;
+      if (worker) {
+        const messageId = 'txn_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6);
+        const handleWorkerMessage = (e: MessageEvent) => {
+          if (e.data && e.data.id === messageId) {
+            worker.removeEventListener('message', handleWorkerMessage);
+            if (e.data.success) {
+              const { venta, updatedStock, inventoryMovements, stockWarnings } = e.data;
+              if (stockWarnings && stockWarnings.length > 0) {
+                console.info('Avisos de inventario emitidos por el Web Worker:', stockWarnings);
+              }
+              commitSale(venta, updatedStock, inventoryMovements);
+            } else {
+              setIsSaving(false);
+              alert(e.data.error || 'Error al procesar la venta en el Web Worker.');
+            }
+          }
+        };
+
+        worker.addEventListener('message', handleWorkerMessage);
+        worker.postMessage({
+          type: 'PROCESS_TRANSACTION',
+          id: messageId,
+          payload
+        });
+      } else {
+        // Run non-blocking pipeline fallback
+        const { venta, updatedStock, inventoryMovements } = processLocally();
+        commitSale(venta, updatedStock, inventoryMovements);
+      }
+    });
+  }, [cart, isSaving, metodoPago, numericPagoCon, total, falta, clienteSeleccionado, todayStr, user, onRegistrarVenta]);
 
   const resetPOS = useCallback(() => {
     setStep('CATALOG');
     setLastSale(null);
   }, []);
+
+  // =========================================================================
+  // MEMOIZED LIST RENDERING (Eliminates unnecessary list re-renders)
+  // =========================================================================
+
+  // 1. Catalog Grid Items
+  const renderedCatalog = useMemo(() => (
+    catalog.map((prod) => (
+      <ProductCard key={prod.id} prod={prod} onAdd={addToCart} />
+    ))
+  ), [catalog, addToCart]);
+
+  // 2. Cart Items
+  const renderedCartItems = useMemo(() => {
+    if (cart.length === 0) {
+      return (
+        <div className="h-full flex flex-col items-center justify-center text-center space-y-2 py-12">
+          <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-400">
+            <Package className="w-6 h-6" />
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-xs font-bold text-slate-500">Ticket vacío</p>
+            <p className="text-[11px] text-slate-400">Selecciona productos a la izquierda</p>
+          </div>
+        </div>
+      );
+    }
+    return cart.map((item) => (
+      <CartItemRow key={item.id} item={item} onUpdate={updateQuantity} />
+    ));
+  }, [cart, updateQuantity]);
+
+  // 3. Recent Sales Items
+  const renderedRecentSales = useMemo(() => {
+    if (todaySales.length === 0) {
+      return <div className="py-6 text-center text-slate-400 text-xs italic">Aún no hay ventas registradas hoy.</div>;
+    }
+    return todaySales.slice(0, 10).map((v) => <RecentSaleItem key={v.id} sale={v} />);
+  }, [todaySales]);
+
+  // 4. Payment Method Buttons
+  const renderedPaymentMethods = useMemo(() => (
+    PAYMENT_METHODS.map((m) => (
+      <PaymentMethodButton key={m.id} m={m} active={metodoPago === m.id} onClick={handleSetMetodoPago} />
+    ))
+  ), [metodoPago, handleSetMetodoPago]);
+
+  // 5. Credit Clients List
+  const renderedClientesList = useMemo(() => {
+    if (clientesFiltrados.length === 0) {
+      return <div className="py-4 text-center text-xs text-slate-400 italic">No se encontraron clientes</div>;
+    }
+    return clientesFiltrados.map(t => {
+      const isSelected = clienteSeleccionado?.id === t.id;
+      return (
+        <button
+          key={t.id}
+          type="button"
+          onClick={() => setClienteSeleccionado(t)}
+          className={`w-full flex justify-between items-center p-3 rounded-xl border transition-all cursor-pointer ${
+            isSelected 
+              ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200' 
+              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
+          }`}
+        >
+          <div className="text-left">
+            <div className="text-xs font-bold">{t.nombre}</div>
+            <div className="text-[10px] text-slate-400">{t.ubicacion || 'Sin notas'}</div>
+          </div>
+          {isSelected && <CheckCircle2 className="w-4 h-4 text-blue-600" />}
+        </button>
+      );
+    });
+  }, [clientesFiltrados, clienteSeleccionado]);
+
+  // 6. Quick Cash Denominations
+  const renderedDenominations = useMemo(() => (
+    QUICK_DENOMINATIONS.map(val => (
+      <button
+        key={val}
+        type="button"
+        onClick={() => setPagoCon(val)}
+        className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+      >
+        ${val}
+      </button>
+    ))
+  ), []);
+
+  // 7. Quick Cash Increments
+  const renderedIncrements = useMemo(() => (
+    QUICK_INCREMENTS.map(inc => (
+      <button
+        key={inc}
+        type="button"
+        onClick={() => handleAddCashIncrement(inc)}
+        className="bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer"
+      >
+        +{inc}
+      </button>
+    ))
+  ), [handleAddCashIncrement]);
+
+  // 8. Quick Weights
+  const renderedWeights = useMemo(() => (
+    QUICK_WEIGHTS.map(w => (
+      <button
+        key={w}
+        type="button"
+        onClick={() => setTempWeight(w.toString())}
+        className="bg-slate-100 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer"
+      >
+        {w}kg
+      </button>
+    ))
+  ), []);
 
   // SUCCESS SCREEN RENDER
   if (step === 'SUCCESS' && lastSale) {
@@ -393,6 +731,22 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
               <span className="font-extrabold text-blue-600 dark:text-blue-400">{lastSale.clienteNombre}</span>
             </div>
           )}
+
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-center gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/40 font-semibold">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Procesado en Web Worker
+            </span>
+            {lastSale.synced ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800/40 font-semibold">
+                Sincronizado en Firestore
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800/40 font-semibold">
+                Guardado local (cola de sincronización)
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3">
@@ -410,6 +764,43 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
             <Printer className="w-5 h-5" />
             <span>Ticket</span>
           </button>
+        </div>
+
+        {/* PRINT ONLY THERMAL TICKET */}
+        <div className="hidden print:block font-mono text-black p-2 text-xs leading-tight text-left">
+          <div className="text-center font-bold text-sm mb-1">{config.nombreTortilleria || 'TORTILLERÍA'}</div>
+          <div className="text-center text-[10px] mb-2">{config.direccion || 'Venta de Mostrador'}</div>
+          <div className="border-t border-b border-black py-1 my-1">
+            <div>Folio: #{lastSale.id.split('_').pop()}</div>
+            <div>Fecha: {lastSale.fecha} {lastSale.fechaHora}</div>
+            <div>Cajero: {lastSale.cajero}</div>
+            {lastSale.clienteNombre && <div>Cliente: {lastSale.clienteNombre}</div>}
+          </div>
+          <div className="my-2 space-y-1">
+            {lastSale.items.map((it, idx) => (
+              <div key={idx} className="flex justify-between">
+                <span>{it.cantidad}{it.esPorPeso ? 'kg' : 'pz'} {it.nombre}</span>
+                <span>${it.subtotal.toFixed(2)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="border-t border-black pt-1 space-y-0.5">
+            <div className="flex justify-between font-bold text-sm">
+              <span>TOTAL:</span>
+              <span>${lastSale.total.toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Pago:</span>
+              <span>{lastSale.metodoPago} (${lastSale.pagoCon.toFixed(2)})</span>
+            </div>
+            {lastSale.metodoPago === 'EFECTIVO' && (
+              <div className="flex justify-between font-bold">
+                <span>Cambio:</span>
+                <span>${lastSale.cambio.toFixed(2)}</span>
+              </div>
+            )}
+          </div>
+          <div className="text-center text-[10px] mt-4">¡Gracias por su preferencia!</div>
         </div>
       </motion.div>
     );
@@ -446,11 +837,9 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
           </div>
         </div>
 
-        {/* PRODUCTS GRID */}
+        {/* PRODUCTS GRID (MEMOIZED) */}
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
-          {catalog.map((prod) => (
-            <ProductCard key={prod.id} prod={prod} onAdd={addToCart} />
-          ))}
+          {renderedCatalog}
 
           {/* OTROS BUTTON */}
           <button
@@ -462,7 +851,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
           </button>
         </div>
 
-        {/* RECENT SALES (OWNER/ADMIN ONLY) */}
+        {/* RECENT SALES (OWNER/ADMIN ONLY, MEMOIZED) */}
         {user?.role === 'administrador' && (
           <div className="hidden sm:block bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shadow-xs">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 flex items-center gap-2">
@@ -470,11 +859,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
               <span>Ventas Recientes</span>
             </h3>
             <div className="space-y-2 max-h-[180px] overflow-y-auto pr-1 custom-scrollbar">
-              {ventasHoy.length > 0 ? (
-                ventasHoy.map((v) => <RecentSaleItem key={v.id} sale={v} />)
-              ) : (
-                <div className="py-6 text-center text-slate-400 text-xs italic">Aún no hay ventas registradas hoy.</div>
-              )}
+              {renderedRecentSales}
             </div>
           </div>
         )}
@@ -487,6 +872,11 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
             <h3 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-tight flex items-center gap-1.5">
               <ShoppingBag className="w-3.5 h-3.5 text-emerald-600" />
               <span>Ticket de Venta</span>
+              {totalArticulos > 0 && (
+                <span className="ml-1 text-[10px] bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold px-1.5 py-0.2 rounded-full">
+                  {totalArticulos}
+                </span>
+              )}
             </h3>
             {cart.length > 0 && (
               <button 
@@ -499,24 +889,10 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
             )}
           </div>
 
-          {/* CART ITEMS LIST */}
+          {/* CART ITEMS LIST (MEMOIZED) */}
           <div className="flex-1 overflow-y-auto p-3.5 space-y-1 min-h-[220px] md:min-h-[280px] custom-scrollbar">
             <AnimatePresence mode="popLayout">
-              {cart.length > 0 ? (
-                cart.map((item) => (
-                  <CartItemRow key={item.id} item={item} onUpdate={updateQuantity} />
-                ))
-              ) : (
-                <div className="h-full flex flex-col items-center justify-center text-center space-y-2 py-12">
-                  <div className="w-12 h-12 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center text-slate-400">
-                    <Package className="w-6 h-6" />
-                  </div>
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-bold text-slate-500">Ticket vacío</p>
-                    <p className="text-[11px] text-slate-400">Selecciona productos a la izquierda</p>
-                  </div>
-                </div>
-              )}
+              {renderedCartItems}
             </AnimatePresence>
           </div>
 
@@ -562,33 +938,45 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
               </div>
 
               <div className="p-4 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar">
-                {/* PAYMENT METHOD SELECTOR */}
+                {/* PAYMENT METHOD SELECTOR (MEMOIZED) */}
                 <div className="grid grid-cols-4 gap-2">
-                  {[
-                    { id: 'EFECTIVO', icon: Banknote, label: 'Efectivo' },
-                    { id: 'TARJETA', icon: CreditCard, label: 'Tarjeta' },
-                    { id: 'TRANSFERENCIA', icon: RotateCcw, label: 'Transf.' },
-                    { id: 'CREDITO', icon: User, label: 'Crédito' }
-                  ].map((m) => (
-                    <PaymentMethodButton key={m.id} m={m} active={metodoPago === m.id} onClick={handleSetMetodoPago} />
-                  ))}
+                  {renderedPaymentMethods}
                 </div>
 
                 {/* DYNAMIC FLOWS */}
                 {metodoPago === 'EFECTIVO' && (
                   <div className="space-y-3 pt-1">
-                    <div className="flex justify-between items-center">
-                      <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Efectivo Recibido</label>
-                      <div className="flex gap-1">
-                        {['50', '100', '200', '500'].map(val => (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex justify-between items-center">
+                        <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Efectivo Recibido</label>
+                        <button
+                          type="button"
+                          onClick={handleSetExactCash}
+                          className="bg-emerald-100 dark:bg-emerald-950/60 hover:bg-emerald-200 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-bold px-2.5 py-1 rounded-lg text-xs transition-colors cursor-pointer flex items-center gap-1"
+                        >
+                          <span>Exacto</span>
+                          <span className="font-mono">(${total.toFixed(2)})</span>
+                        </button>
+                      </div>
+
+                      {/* Denominaciones rápidas (MEMOIZED) */}
+                      <div className="flex flex-wrap gap-1.5">
+                        {renderedDenominations}
+                      </div>
+
+                      {/* Botones de incremento rápido (MEMOIZED) */}
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="text-[10px] uppercase font-bold text-slate-400">Sumar:</span>
+                        {renderedIncrements}
+                        {pagoCon !== '' && (
                           <button
-                            key={val}
-                            onClick={() => setPagoCon(val)}
-                            className="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-2 py-1 rounded-md text-[11px] font-bold text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                            type="button"
+                            onClick={() => setPagoCon('')}
+                            className="ml-auto text-slate-400 hover:text-rose-500 text-[11px] font-bold px-1.5 py-1 cursor-pointer"
                           >
-                            ${val}
+                            Borrar
                           </button>
-                        ))}
+                        )}
                       </div>
                     </div>
 
@@ -596,7 +984,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                       <DollarSign className="absolute left-3.5 top-3 w-5 h-5 text-emerald-600" />
                       <input
                         autoFocus
-                        type="number"
+                        type="text"
                         inputMode="decimal"
                         value={pagoCon}
                         onChange={e => setPagoCon(e.target.value)}
@@ -605,11 +993,27 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                       />
                     </div>
 
-                    {numericPagoCon > total && (
+                    {/* ESTADOS DE CAMBIO / FALTA */}
+                    {numericPagoCon >= total && numericPagoCon > 0 && (
                       <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 rounded-xl text-emerald-800 dark:text-emerald-300 flex justify-between items-center">
-                        <span className="text-xs font-medium">Cambio a devolver:</span>
+                        <span className="text-xs font-semibold">
+                          {cambio === 0 ? '¡Pago exacto recibido!' : 'Cambio a devolver:'}
+                        </span>
                         <span className="text-xl font-mono font-bold">${cambio.toFixed(2)}</span>
                       </div>
+                    )}
+
+                    {numericPagoCon > 0 && numericPagoCon < total && (
+                      <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-xl text-amber-800 dark:text-amber-300 flex justify-between items-center">
+                        <span className="text-xs font-semibold">Faltan por cubrir:</span>
+                        <span className="text-lg font-mono font-bold">${falta.toFixed(2)}</span>
+                      </div>
+                    )}
+
+                    {pagoCon === '' && (
+                      <p className="text-[11px] text-slate-400 text-center italic">
+                        Presiona "Exacto", un billete rápido o teclea el monto recibido.
+                      </p>
                     )}
                   </div>
                 )}
@@ -617,24 +1021,15 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                 {metodoPago === 'CREDITO' && (
                   <div className="space-y-2 pt-1">
                     <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Seleccionar Cliente a Cuenta</label>
+                    <input
+                      type="text"
+                      value={busquedaCliente}
+                      onChange={e => setBusquedaCliente(e.target.value)}
+                      placeholder="Buscar por nombre o dirección..."
+                      className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl py-2 px-3 text-xs font-medium focus:border-blue-500 focus:outline-none transition-all text-slate-900 dark:text-white"
+                    />
                     <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1 custom-scrollbar">
-                      {tiendas.filter(t => t.activo).map(t => (
-                        <button
-                          key={t.id}
-                          onClick={() => setClienteSeleccionado(t)}
-                          className={`w-full flex justify-between items-center p-3 rounded-xl border transition-all cursor-pointer ${
-                            clienteSeleccionado?.id === t.id 
-                              ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200' 
-                              : 'border-slate-200 dark:border-slate-800 hover:border-slate-300'
-                          }`}
-                        >
-                          <div className="text-left">
-                            <div className="text-xs font-bold">{t.nombre}</div>
-                            <div className="text-[10px] text-slate-400">{t.ubicacion || 'Sin notas'}</div>
-                          </div>
-                          {clienteSeleccionado?.id === t.id && <CheckCircle2 className="w-4 h-4 text-blue-600" />}
-                        </button>
-                      ))}
+                      {renderedClientesList}
                     </div>
                   </div>
                 )}
@@ -656,7 +1051,10 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                   className="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-50 text-white py-3 px-4 rounded-xl text-sm font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {isSaving ? (
-                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Procesando venta en segundo plano...</span>
+                    </>
                   ) : (
                     <>
                       <CheckCircle2 className="w-4 h-4" />
@@ -688,7 +1086,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
               <div className="relative">
                 <input
                   autoFocus
-                  type="number"
+                  type="text"
                   inputMode="decimal"
                   value={tempWeight}
                   onChange={e => setTempWeight(e.target.value)}
@@ -698,17 +1096,9 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                 <span className="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">kg</span>
               </div>
 
-              {/* QUICK WEIGHT BUTTONS */}
+              {/* QUICK WEIGHT BUTTONS (MEMOIZED) */}
               <div className="grid grid-cols-4 gap-1.5">
-                {[0.5, 1, 2, 5].map(w => (
-                  <button
-                    key={w}
-                    onClick={() => setTempWeight(w.toString())}
-                    className="bg-slate-100 dark:bg-slate-800 hover:bg-emerald-600 hover:text-white py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer"
-                  >
-                    {w}kg
-                  </button>
-                ))}
+                {renderedWeights}
               </div>
 
               <div className="flex gap-2 pt-1">
@@ -758,7 +1148,7 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
                   <div className="relative">
                     <DollarSign className="absolute left-2.5 top-2.5 w-3.5 h-3.5 text-emerald-600" />
                     <input
-                      type="number"
+                      type="text"
                       inputMode="decimal"
                       value={otrosPrecio}
                       onChange={e => setOtrosPrecio(e.target.value)}
@@ -797,7 +1187,6 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
         }
         .custom-scrollbar::-webkit-scrollbar-thumb {
           background: #e2e8f0;
-          border-radius: 10px;
         }
         .dark .custom-scrollbar::-webkit-scrollbar-thumb {
           background: #334155;

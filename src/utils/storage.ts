@@ -548,7 +548,7 @@ export function applySyncedPOSVentaLocally(
 }
 
 /**
- * Sincroniza un lote de ventas remotas desde Firestore:
+ * Sincroniza un lote de ventas remotas desde Firestore de forma ultra-optimizada y no bloqueante:
  */
 export function syncRemotePOSVentasLocally(
   remoteVentas: POSVentaDirecta[],
@@ -563,12 +563,32 @@ export function syncRemotePOSVentasLocally(
   const salesMap = new Map<string, POSVentaDirecta>();
   for (const s of currentSales) salesMap.set(s.id, s);
 
-  let newCount = 0;
+  // Detect genuinely new sales to avoid repeated disk reads/writes in loops
+  const trulyNewSales: POSVentaDirecta[] = [];
+  let hasStatusChange = false;
+
   for (const remoteSale of remoteVentas) {
-    if (!salesMap.has(remoteSale.id)) newCount++;
-    salesMap.set(remoteSale.id, { ...(salesMap.get(remoteSale.id) || {}), ...remoteSale, synced: true, syncStatus: 'SINCRONIZADA' });
-    recordCashTransactionForSale(remoteSale, effectiveTenantId);
-    recordInventoryMovementsForSale(remoteSale, effectiveTenantId);
+    const existing = salesMap.get(remoteSale.id);
+    if (!existing) {
+      trulyNewSales.push(remoteSale);
+      salesMap.set(remoteSale.id, { ...remoteSale, synced: true, syncStatus: 'SINCRONIZADA' });
+    } else if (!existing.synced || existing.syncStatus !== 'SINCRONIZADA') {
+      salesMap.set(remoteSale.id, { ...existing, ...remoteSale, synced: true, syncStatus: 'SINCRONIZADA' });
+      hasStatusChange = true;
+    }
+  }
+
+  // If nothing new arrived and no status changed, do not block the thread with disk writes
+  if (trulyNewSales.length === 0 && !hasStatusChange) {
+    return { updatedSales: currentSales, newCount: 0 };
+  }
+
+  // Only record transactions and inventory movements for the genuinely new sales
+  if (trulyNewSales.length > 0) {
+    for (const newSale of trulyNewSales) {
+      recordCashTransactionForSale(newSale, effectiveTenantId);
+      recordInventoryMovementsForSale(newSale, effectiveTenantId);
+    }
   }
 
   const mergedSales = Array.from(salesMap.values()).sort(
@@ -576,7 +596,13 @@ export function syncRemotePOSVentasLocally(
   );
 
   savePOSSales(mergedSales, effectiveTenantId);
-  return { updatedSales: mergedSales, newCount };
+
+  // Notify listeners like CierreView so drawer metrics update without page reloads
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('t_control_pos_sync'));
+  }
+
+  return { updatedSales: mergedSales, newCount: trulyNewSales.length };
 }
 
 // Generate dynamic formula or raw financial calculations for a single store row

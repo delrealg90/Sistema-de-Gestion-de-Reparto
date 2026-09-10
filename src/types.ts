@@ -73,6 +73,7 @@ export interface ConfigGeneral {
   repartidores: string[];
   rutas: string[];
   nombreTortilleria: string;
+  direccion?: string;
   pantallaInicialDefault?: 'reparto' | 'dashboard' | 'produccion' | 'pos' | 'historial';
   umbralMinimoHarinaSacos?: number; // Umbral mínimo de alerta para sacos de harina (ej. 10)
   umbralMinimoGasLitros?: number;   // Umbral mínimo de alerta para litros de gas (ej. 150)

@@ -543,8 +543,9 @@ export default function App() {
   };
 
   const handleRegistrarVenta = useCallback((venta: any) => {
-    if (!venta?.id || !userRef.current?.tenantId) return;
-    const activeTenantId = userRef.current.tenantId;
+    if (!venta?.id) return;
+    const activeTenantId = userRef.current?.tenantId || user?.tenantId || 'tenant_default';
+    const activeUserId = userRef.current?.uid || user?.uid || 'unknown';
     setPosSales(prev => prev.some(s => s.id === venta.id) ? prev : [venta, ...prev]);
     const currentSales = getPOSSales(activeTenantId);
     if (!currentSales.some(s => s.id === venta.id)) {
@@ -552,8 +553,13 @@ export default function App() {
     }
     recordCashTransactionForSale(venta, activeTenantId);
     recordInventoryMovementsForSale(venta, activeTenantId);
-    setFirebasePOSSale(venta, activeTenantId, userRef.current.uid);
-  }, []);
+    if (activeTenantId && !venta.synced) {
+      setFirebasePOSSale(venta, activeTenantId, activeUserId);
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('t_control_pos_sync'));
+    }
+  }, [user]);
 
   const handleIniciarReparto = (fecha: string, repartidor: string, ruta: string) => {
     const activeTenantId = user?.tenantId || 'tenant_default';
@@ -858,7 +864,7 @@ export default function App() {
 
             {activeTab === 'venta' && <POSView config={config} user={user} isOnline={isOnline} ventasHoy={posSales} onRegistrarVenta={handleRegistrarVenta} tiendas={tiendas} />}
 
-            {activeTab === 'reparto' && <RepartoSheet repartoActual={repartoActual} config={config} tiendas={tiendas} onIniciarReparto={handleIniciarReparto} onActualizarReparto={handleActualizarReparto} onCerrarReparto={handleCerrarReparto} onCancelarReparto={handleCancelarReparto} onSwitchToExpress={() => { /* Potential sub-mode implementation */ }} isOnline={isOnline} user={user} />}
+            {activeTab === 'reparto' && <RepartoSheet repartoActual={repartoActual} config={config} tiendas={tiendas} onIniciarReparto={handleIniciarReparto} onActualizarReparto={handleActualizarReparto} onCerrarReparto={handleCerrarReparto} onCancelarReparto={handleCancelarReparto} onSwitchToExpress={() => { setActiveTab('venta'); }} isOnline={isOnline} user={user} />}
 
             {activeTab === 'produccion' && (
               <div className="space-y-4">
