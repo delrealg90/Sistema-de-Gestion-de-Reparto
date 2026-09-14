@@ -30,9 +30,13 @@ import {
   getProduccionLogs,
   saveProduccionLogs,
   getCompras,
-  saveCompras
+  saveCompras,
+  getNominas,
+  saveNominas,
+  saveNomina,
+  deleteNomina
 } from './utils/storage';
-import { Tienda, RepartoDia, ConfigGeneral, UserAccount } from './types';
+import { Tienda, RepartoDia, ConfigGeneral, UserAccount, RegistroNomina } from './types';
 import RepartoSheet from './components/RepartoSheet';
 import ModoRepartidorExpress from './components/ModoRepartidorExpress';
 import StoreManager from './components/StoreManager';
@@ -46,9 +50,11 @@ import POSView from './components/POSView';
 import LockScreen from './components/LockScreen';
 import CierreView from './components/CierreView';
 import ComprasView from './components/ComprasView';
+import NominasView from './components/NominasView';
 import ShareModal from './components/ShareModal';
 import InstallModal from './components/InstallModal';
 import WhatsAppButton from './components/WhatsAppButton';
+import SyncQueueNotification from './components/SyncQueueNotification';
 import {
   FileText, 
   Store, 
@@ -76,7 +82,8 @@ import {
   ShoppingCart,
   Truck,
   Users,
-  ArrowLeft
+  ArrowLeft,
+  CloudUpload
 } from 'lucide-react';
 import SuperAdminModal, { SuperAdminView } from './components/SuperAdminModal';
 import { motion, AnimatePresence } from 'motion/react';
@@ -105,13 +112,18 @@ import {
   setFirebaseProduccion,
   listenCompras,
   setFirebaseCompra,
+  listenNominas,
+  setFirebaseNomina,
+  deleteFirebaseNomina,
   listenAccounts,
   setFirebaseAccount,
   createTenant,
+  processPOSSyncQueue,
   db
 } from './lib/firebase';
 import { getScopedKey } from './utils/storage';
 import { withTimeout } from './utils/asyncUtils';
+import { syncQueue } from './utils/syncQueue';
 
 export default function App() {
   // 1. BOOT & SPLASH STATE
@@ -210,6 +222,13 @@ export default function App() {
       return [];
     }
   });
+  const [nominas, setNominas] = useState<RegistroNomina[]>(() => {
+    try {
+      return getNominas(initialTenantId) || [];
+    } catch {
+      return [];
+    }
+  });
   const [accounts, setAccounts] = useState<UserAccount[]>([]);
   const [repartoActual, setRepartoActual] = useState<RepartoDia | null>(() => {
     try {
@@ -224,7 +243,7 @@ export default function App() {
   });
 
   // 5. UI FLOW STATE (Flat modular navigation)
-  const [activeTab, setActiveTab] = useState<'inicio' | 'venta' | 'reparto' | 'produccion' | 'caja' | 'compras' | 'clientes' | 'historial' | 'ajustes' | 'superadmin'>('inicio');
+  const [activeTab, setActiveTab] = useState<'inicio' | 'venta' | 'reparto' | 'produccion' | 'caja' | 'compras' | 'clientes' | 'historial' | 'ajustes' | 'superadmin' | 'nominas'>('inicio');
 
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [showToast, setShowToast] = useState(false);
@@ -235,10 +254,82 @@ export default function App() {
   const [showAppLogoutModal, setShowAppLogoutModal] = useState(false);
   const [showSuperAdminModal, setShowSuperAdminModal] = useState(false);
   const [isForcingSync, setIsForcingSync] = useState(false);
+  const [headerQueueCount, setHeaderQueueCount] = useState(() => syncQueue.count());
+  const [isHeaderSyncing, setIsHeaderSyncing] = useState(() => syncQueue.isBusy());
 
   // Mount tracking: Marks the application as mounted to coordinate post-mount tasks
   useEffect(() => {
     setIsAppMounted(true);
+  }, []);
+
+  // Header queue tracking
+  useEffect(() => {
+    const updateHeaderQueue = () => {
+      setHeaderQueueCount(syncQueue.count());
+      setIsHeaderSyncing(syncQueue.isBusy());
+    };
+    window.addEventListener('t_control_sync_queue_changed', updateHeaderQueue);
+    window.addEventListener('t_control_pos_sync', updateHeaderQueue);
+    window.addEventListener('t_control_sync_started', updateHeaderQueue);
+    window.addEventListener('t_control_sync_completed_all', updateHeaderQueue);
+    return () => {
+      window.removeEventListener('t_control_sync_queue_changed', updateHeaderQueue);
+      window.removeEventListener('t_control_pos_sync', updateHeaderQueue);
+      window.removeEventListener('t_control_sync_started', updateHeaderQueue);
+      window.removeEventListener('t_control_sync_completed_all', updateHeaderQueue);
+    };
+  }, []);
+
+  // Online / Offline & Sync Queue automatic flush listener
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      const pendingCount = syncQueue.count();
+      if (pendingCount > 0) {
+        syncQueue.notifyNetworkRecovery();
+      }
+      syncQueue.processQueue().catch(() => {});
+      if (userRef.current?.tenantId) {
+        processPOSSyncQueue(userRef.current.tenantId, userRef.current.uid).catch(() => {});
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      setToastMessage({
+        title: 'Modo Sin Conexión',
+        body: 'Trabajando en modo local seguro: las ventas y cambios se guardarán en tu dispositivo y se sincronizarán al volver a tener internet.'
+      });
+      setShowToast(true);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        syncQueue.processQueue().catch(() => {});
+        if (userRef.current?.tenantId) {
+          processPOSSyncQueue(userRef.current.tenantId, userRef.current.uid).catch(() => {});
+        }
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    // Initial check on mount
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      if (syncQueue.count() > 0) {
+        syncQueue.notifyNetworkRecovery();
+      }
+      syncQueue.processQueue().catch(() => {});
+      if (userRef.current?.tenantId) {
+        processPOSSyncQueue(userRef.current.tenantId, userRef.current.uid).catch(() => {});
+      }
+    }
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, []);
 
   // Absolute safety timeout: Splash screen MUST close within 3.2s regardless of network conditions
@@ -336,11 +427,18 @@ export default function App() {
           [],
           'syncTenantStorage.getCompras'
         );
+        const loadedNoms = await withTimeout(
+          () => getNominas(activeTenantId),
+          1500,
+          [],
+          'syncTenantStorage.getNominas'
+        );
 
         if (isMounted) {
           setPosSales(loadedSales || []);
           setProduccionLogs(loadedLogs || []);
           setCompras(loadedComps || []);
+          setNominas(loadedNoms || []);
         }
 
         const activeId = await withTimeout(
@@ -485,6 +583,10 @@ export default function App() {
         setCompras(comps);
         saveCompras(comps, user.tenantId);
       }),
+      listenNominas(user.tenantId, (noms) => {
+        setNominas(noms);
+        saveNominas(noms, user.tenantId);
+      }),
       listenAccounts(user.tenantId, setAccounts)
     ];
 
@@ -542,7 +644,7 @@ export default function App() {
     setIsLocked(false); setShowAppLogoutModal(false);
   };
 
-  const handleRegistrarVenta = useCallback((venta: any) => {
+  const handleRegistrarVenta = useCallback(async (venta: any) => {
     if (!venta?.id) return;
     const activeTenantId = userRef.current?.tenantId || user?.tenantId || 'tenant_default';
     const activeUserId = userRef.current?.uid || user?.uid || 'unknown';
@@ -553,9 +655,27 @@ export default function App() {
     }
     recordCashTransactionForSale(venta, activeTenantId);
     recordInventoryMovementsForSale(venta, activeTenantId);
+
+    // Enqueue operation into the persistent syncQueue if not yet confirmed synced
     if (activeTenantId && !venta.synced) {
-      setFirebasePOSSale(venta, activeTenantId, activeUserId);
+      syncQueue.enqueue({
+        entity: 'pos_venta',
+        entityId: venta.id,
+        operation: 'CREATE',
+        payload: venta,
+        tenantId: activeTenantId,
+        userId: activeUserId,
+        summary: `Venta Mostrador: $${(Number(venta.total) || 0).toFixed(2)} (${venta.clienteNombre || 'Público general'})`
+      });
+
+      // Attempt immediate processing if online
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        syncQueue.processQueue().catch((err) => {
+          console.warn('[SyncQueue] Immediate queue processing deferred:', err);
+        });
+      }
     }
+
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('t_control_pos_sync'));
     }
@@ -569,7 +689,19 @@ export default function App() {
     const nuevos = [nuevo, ...repartos];
     setRepartos(nuevos);
     saveRepartos(nuevos, activeTenantId);
-    if (user?.tenantId) setFirebaseReparto(nuevo, activeTenantId, user.uid);
+    if (user?.tenantId) {
+      setFirebaseReparto(nuevo, activeTenantId, user.uid);
+      syncQueue.enqueue({
+        entity: 'reparto',
+        entityId: nuevo.id,
+        operation: 'CREATE',
+        payload: nuevo,
+        tenantId: activeTenantId,
+        userId: user.uid,
+        summary: `Inicio de Reparto: ${repartidor || 'Ruta'} (${fecha})`
+      });
+      if (navigator.onLine) syncQueue.processQueue().catch(() => {});
+    }
   };
 
   const handleActualizarReparto = (updatedReparto: RepartoDia) => {
@@ -578,7 +710,19 @@ export default function App() {
     const nuevos = repartos.map(r => r.id === updatedReparto.id ? updatedReparto : r);
     setRepartos(nuevos);
     saveRepartos(nuevos, activeTenantId);
-    if (user?.tenantId) setFirebaseReparto(updatedReparto, activeTenantId, user.uid);
+    if (user?.tenantId) {
+      setFirebaseReparto(updatedReparto, activeTenantId, user.uid);
+      syncQueue.enqueue({
+        entity: 'reparto',
+        entityId: updatedReparto.id,
+        operation: 'UPDATE',
+        payload: updatedReparto,
+        tenantId: activeTenantId,
+        userId: user.uid,
+        summary: `Actualización de Reparto: ${updatedReparto.repartidor || 'Ruta'}`
+      });
+      if (navigator.onLine) syncQueue.processQueue().catch(() => {});
+    }
   };
 
   const handleCerrarReparto = (finalRepartoObj?: RepartoDia, options?: { keepInCierreView?: boolean }) => {
@@ -591,7 +735,19 @@ export default function App() {
     saveRepartos(nuevos, activeTenantId);
     setRepartoActual(null);
     setRepartoActualId(null, activeTenantId);
-    if (user?.tenantId) setFirebaseReparto(cerrado, activeTenantId, user.uid);
+    if (user?.tenantId) {
+      setFirebaseReparto(cerrado, activeTenantId, user.uid);
+      syncQueue.enqueue({
+        entity: 'reparto',
+        entityId: cerrado.id,
+        operation: 'UPDATE',
+        payload: cerrado,
+        tenantId: activeTenantId,
+        userId: user.uid,
+        summary: `Cierre de Reparto: ${cerrado.repartidor || 'Ruta'} (${cerrado.fecha})`
+      });
+      if (navigator.onLine) syncQueue.processQueue().catch(() => {});
+    }
     if (!options?.keepInCierreView) { setActiveTab('inicio'); }
   };
 
@@ -600,7 +756,19 @@ export default function App() {
     const nuevas = [log, ...produccionLogs];
     setProduccionLogs(nuevas);
     saveProduccionLogs(nuevas, activeTenantId);
-    if (user?.tenantId) setFirebaseProduccion(log, activeTenantId, user.uid);
+    if (user?.tenantId) {
+      setFirebaseProduccion(log, activeTenantId, user.uid);
+      syncQueue.enqueue({
+        entity: 'produccion',
+        entityId: log.id,
+        operation: 'CREATE',
+        payload: log,
+        tenantId: activeTenantId,
+        userId: user.uid,
+        summary: `Producción de masa: ${log.kilosTotales || log.kilosHarina || ''} kg`
+      });
+      if (navigator.onLine) syncQueue.processQueue().catch(() => {});
+    }
   };
 
   const handleEliminarProduccion = (id: string) => {
@@ -615,7 +783,19 @@ export default function App() {
     const nuevas = [compra, ...compras];
     setCompras(nuevas);
     saveCompras(nuevas, activeTenantId);
-    if (user?.tenantId) setFirebaseCompra(compra, activeTenantId, user.uid);
+    if (user?.tenantId) {
+      setFirebaseCompra(compra, activeTenantId, user.uid);
+      syncQueue.enqueue({
+        entity: 'compra',
+        entityId: compra.id,
+        operation: 'CREATE',
+        payload: compra,
+        tenantId: activeTenantId,
+        userId: user.uid,
+        summary: `Gasto / Compra: ${compra.concepto || 'Insumo'} ($${compra.montoTotal || compra.monto || 0})`
+      });
+      if (navigator.onLine) syncQueue.processQueue().catch(() => {});
+    }
   };
 
   const handleEliminarCompra = (id: string) => {
@@ -623,6 +803,54 @@ export default function App() {
     const nuevas = compras.filter(c => c.id !== id);
     setCompras(nuevas);
     saveCompras(nuevas, activeTenantId);
+  };
+
+  const handleRegistrarNomina = (nomina: RegistroNomina) => {
+    const activeTenantId = user?.tenantId || 'tenant_default';
+    const nuevas = [nomina, ...nominas];
+    setNominas(nuevas);
+    saveNomina(nomina, activeTenantId);
+    if (user?.tenantId) {
+      setFirebaseNomina(nomina, activeTenantId, user.uid);
+      syncQueue.enqueue({
+        entity: 'nomina',
+        entityId: nomina.id,
+        operation: 'CREATE',
+        payload: nomina,
+        tenantId: activeTenantId,
+        userId: user.uid,
+        summary: `Pago de Nómina: ${nomina.empleadoNombre || 'Personal'} ($${nomina.netoAPagar || 0})`
+      });
+      if (navigator.onLine) syncQueue.processQueue().catch(() => {});
+    }
+  };
+
+  const handleEliminarNomina = (id: string) => {
+    const activeTenantId = user?.tenantId || 'tenant_default';
+    const nuevas = nominas.filter(n => n.id !== id);
+    setNominas(nuevas);
+    deleteNomina(id, activeTenantId);
+    if (user && !user.isGuest) deleteFirebaseNomina(id).catch(e => console.warn('[NOMINAS] Delete error:', e));
+  };
+
+  const handleActualizarNomina = (nomina: RegistroNomina) => {
+    const activeTenantId = user?.tenantId || 'tenant_default';
+    const nuevas = nominas.map(n => n.id === nomina.id ? nomina : n);
+    setNominas(nuevas);
+    saveNomina(nomina, activeTenantId);
+    if (user?.tenantId) {
+      setFirebaseNomina(nomina, activeTenantId, user.uid);
+      syncQueue.enqueue({
+        entity: 'nomina',
+        entityId: nomina.id,
+        operation: 'UPDATE',
+        payload: nomina,
+        tenantId: activeTenantId,
+        userId: user.uid,
+        summary: `Modificación de Nómina: ${nomina.empleadoNombre || 'Personal'}`
+      });
+      if (navigator.onLine) syncQueue.processQueue().catch(() => {});
+    }
   };
 
   const handleCreateUser = (newUser: UserAccount) => { if (user?.tenantId) setFirebaseAccount(newUser, user.tenantId); };
@@ -661,7 +889,7 @@ export default function App() {
   };
 
   const handleSaveConfig = (nCfg: ConfigGeneral) => { setConfig(nCfg); saveConfig(nCfg, user?.tenantId); if (user?.tenantId) updateFirebaseConfig(nCfg, user.tenantId, user.uid); };
-  const handleClearHistoryOnly = async () => { limpiarHistorialOperativo(user?.tenantId); setRepartoActual(null); setRepartos([]); setPosSales([]); setProduccionLogs([]); setCompras([]); };
+  const handleClearHistoryOnly = async () => { limpiarHistorialOperativo(user?.tenantId); setRepartoActual(null); setRepartos([]); setPosSales([]); setProduccionLogs([]); setCompras([]); setNominas([]); saveNominas([], user?.tenantId); };
   const handleClearAllData = async () => {
     const n = limpiarTodoDeFabrica(user?.tenantId, config?.nombreTortilleria);
     setRepartoActual(null);
@@ -670,6 +898,8 @@ export default function App() {
     setPosSales([]);
     setProduccionLogs([]);
     setCompras([]);
+    setNominas([]);
+    saveNominas([], user?.tenantId);
     setConfig(n);
   };
 
@@ -677,6 +907,7 @@ export default function App() {
     if (isForcingSync || !user?.tenantId) return;
     setIsForcingSync(true);
     try {
+      await syncQueue.processQueue().catch(() => {});
       const res = await withTimeout(
         forceSyncDatabase(config, tiendas, repartos, user.tenantId, user.uid),
         8000,
@@ -702,6 +933,17 @@ export default function App() {
     if (darkMode) document.documentElement.classList.add('dark'); else document.documentElement.classList.remove('dark');
     localStorage.setItem('reparto_dark_mode', String(darkMode));
   }, [darkMode]);
+
+  // Modo de alto contraste para visibilidad bajo luz solar directa
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const isHighContrast = localStorage.getItem('tcontrol_high_contrast') === 'true';
+      if (isHighContrast) {
+        document.body.classList.add('high-contrast');
+        document.documentElement.classList.add('high-contrast');
+      }
+    }
+  }, []);
 
   const userRole = user?.isGuest ? 'repartidor' : (user?.role || 'repartidor');
 
@@ -771,6 +1013,13 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* Visual Sync Queue Notification & Recovery Monitor */}
+      <SyncQueueNotification 
+        isOnline={isOnline} 
+        tenantId={user?.tenantId} 
+        onForceSyncRequested={handleForceSync} 
+      />
+
       <header className="bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-30 print:hidden h-14 flex items-center px-4 sm:px-6">
         <div className="max-w-7xl w-full mx-auto flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -779,10 +1028,65 @@ export default function App() {
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-none truncate max-w-[140px] sm:max-w-none">
+                <h1 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-none truncate max-w-[130px] sm:max-w-none">
                   {config.nombreTortilleria}
                 </h1>
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" title={isOnline ? 'En línea' : 'Modo Local'} />
+                
+                {/* Visual Online/Offline & Sync Queue status pill */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    syncQueue.notifyNetworkRecovery();
+                    if (isOnline && headerQueueCount > 0) {
+                      handleForceSync();
+                    }
+                  }}
+                  title={
+                    !isOnline
+                      ? `Modo Sin Conexión (${headerQueueCount} pendientes localmente). Clic para ver detalles.`
+                      : isHeaderSyncing
+                      ? `Sincronizando operaciones con Firestore... (${headerQueueCount} restantes)`
+                      : headerQueueCount > 0
+                      ? `En línea con ${headerQueueCount} operaciones por sincronizar. Clic para forzar subida.`
+                      : 'En línea · Todos los registros sincronizados con la nube'
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold transition-all cursor-pointer select-none ${
+                    !isOnline
+                      ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 hover:bg-amber-200'
+                      : isHeaderSyncing
+                      ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800 animate-pulse'
+                      : headerQueueCount > 0
+                      ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700 hover:bg-amber-100'
+                      : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/40 hover:bg-emerald-100'
+                  }`}
+                >
+                  {!isOnline ? (
+                    <>
+                      <WifiOff className="w-2.5 h-2.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span className="hidden xs:inline">Sin red</span>
+                      {headerQueueCount > 0 && (
+                        <span className="text-[9px] bg-amber-200 dark:bg-amber-900 text-amber-900 dark:text-amber-100 px-1 rounded-full">
+                          {headerQueueCount}
+                        </span>
+                      )}
+                    </>
+                  ) : isHeaderSyncing ? (
+                    <>
+                      <RefreshCw className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400 animate-spin shrink-0" />
+                      <span>Subiendo...</span>
+                    </>
+                  ) : headerQueueCount > 0 ? (
+                    <>
+                      <CloudUpload className="w-2.5 h-2.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span>{headerQueueCount} pendientes</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                      <span className="hidden sm:inline">En línea</span>
+                    </>
+                  )}
+                </button>
               </div>
               <p className="text-[10px] text-slate-400 font-medium leading-tight mt-0.5">TControl PRO</p>
             </div>
@@ -860,6 +1164,7 @@ export default function App() {
               onNavigateToClientes={() => { setActiveTab('clientes'); }}
               onNavigateToHistorial={() => { setActiveTab('historial'); }}
               onNavigateToAjustes={() => { setActiveTab('ajustes'); }}
+              onNavigateToNominas={() => { setActiveTab('nominas'); }}
             />}
 
             {activeTab === 'venta' && <POSView config={config} user={user} isOnline={isOnline} ventasHoy={posSales} onRegistrarVenta={handleRegistrarVenta} tiendas={tiendas} />}
@@ -887,6 +1192,27 @@ export default function App() {
                   <span className="text-xs font-semibold text-slate-400">Compras e Insumos</span>
                 </div>
                 <ComprasView config={config} user={user} isOnline={isOnline} compras={compras} onRegistrarCompra={handleRegistrarCompra} onEliminarCompra={handleEliminarCompra} />
+              </div>
+            )}
+
+            {activeTab === 'nominas' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-200/80 dark:border-slate-800">
+                  <button onClick={() => setActiveTab('inicio')} className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer">
+                    <ArrowLeft className="w-4 h-4" /> Volver al Inicio
+                  </button>
+                  <span className="text-xs font-semibold text-slate-400">Gestión de Nóminas y Sueldos</span>
+                </div>
+                <NominasView
+                  config={config}
+                  user={user}
+                  accounts={accounts}
+                  nominas={nominas}
+                  onRegistrarNomina={handleRegistrarNomina}
+                  onEliminarNomina={handleEliminarNomina}
+                  onActualizarNomina={handleActualizarNomina}
+                  isOnline={isOnline}
+                />
               </div>
             )}
 
@@ -922,7 +1248,30 @@ export default function App() {
                   </button>
                   <span className="text-xs font-semibold text-slate-400">Ajustes del Sistema</span>
                 </div>
-                <SettingsPanel config={config} tiendas={tiendas} repartos={repartos} onSaveConfig={handleSaveConfig} onSaveTiendas={setTiendas} onSaveRepartos={setRepartos} onClearAllData={handleClearAllData} onClearHistoryOnly={handleClearHistoryOnly} onLogout={handleLogout} darkMode={darkMode} onToggleDarkMode={() => setDarkMode(!darkMode)} user={user} onOpenShareModal={() => setIsShareModalOpen(true)} onOpenInstallModal={() => setIsInstallModalOpen(true)} onOpenSuperAdminModal={() => setShowSuperAdminModal(true)} />
+                <SettingsPanel
+                  config={config}
+                  tiendas={tiendas}
+                  repartos={repartos}
+                  onSaveConfig={handleSaveConfig}
+                  onSaveTiendas={setTiendas}
+                  onSaveRepartos={setRepartos}
+                  onClearAllData={handleClearAllData}
+                  onClearHistoryOnly={handleClearHistoryOnly}
+                  onLogout={handleLogout}
+                  darkMode={darkMode}
+                  onToggleDarkMode={() => setDarkMode(!darkMode)}
+                  user={user}
+                  onOpenShareModal={() => setIsShareModalOpen(true)}
+                  onOpenInstallModal={() => setIsInstallModalOpen(true)}
+                  onOpenSuperAdminModal={() => setShowSuperAdminModal(true)}
+                  accounts={accounts}
+                  onRegistrarUsuario={handleCreateUser}
+                  nominas={nominas}
+                  onRegistrarNomina={handleRegistrarNomina}
+                  onEliminarNomina={handleEliminarNomina}
+                  onActualizarNomina={handleActualizarNomina}
+                  isOnline={isOnline}
+                />
               </div>
             )}
 

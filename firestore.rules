@@ -337,6 +337,16 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(compraId) && ((isSameTenant(existing()) && isTenantAdmin()) || isSuperAdmin());
     }
 
+    // 5.5. Nóminas y Pagos Salariales Collection Rules (Strict Multi-Tenant & Admin Protected)
+    match /nominas/{nominaId} {
+      allow get: if isSignedIn() && isValidId(nominaId) && (isSameTenant(resource.data) || isSuperAdmin());
+      allow list: if isSignedIn() && (isSameTenant(resource.data) || isSuperAdmin());
+      allow create: if isSignedIn() && isValidId(nominaId) && (isSameTenant(incoming()) || isSuperAdmin());
+      allow update: if isSignedIn() && isValidId(nominaId) && (isSameTenant(existing()) || isSuperAdmin())
+        && (!('tenantId' in existing()) || incoming().tenantId == existing().tenantId || isSuperAdmin());
+      allow delete: if isSignedIn() && isValidId(nominaId) && ((isSameTenant(existing()) && isTenantAdmin()) || isSuperAdmin());
+    }
+
     // 6. Ventas Mostrador (POS) Collection Rules (Strict Multi-Tenant Isolation, Terminal State Locking & Admin Deletion)
     match /ventas/{ventaId} {
       allow get: if isSignedIn() 

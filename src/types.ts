@@ -247,7 +247,7 @@ export interface MovimientoCaja {
 export interface SyncOperation {
   operationId: string;
   tenantId: string;
-  entity: 'pos_venta' | 'movimiento_inventario' | 'movimiento_caja' | 'reparto';
+  entity: 'pos_venta' | 'movimiento_inventario' | 'movimiento_caja' | 'reparto' | 'produccion' | 'compra' | 'tienda' | 'nomina';
   entityId: string;
   operation: 'CREATE' | 'UPDATE' | 'DELETE';
   payload: any;
@@ -256,4 +256,40 @@ export interface SyncOperation {
   attempts: number;
   nextRetryAt?: number;
   lastError?: string;
+}
+
+// ==========================================
+// Módulo de Gestión de Nóminas y Sueldos
+// ==========================================
+
+export interface ConceptoNomina {
+  id: string;
+  tipo: 'PERCEPCION' | 'DEDUCCION';
+  categoria: string; // ej. 'Bono Puntualidad', 'Horas Extras', 'Comisión Reparto', 'Préstamo', 'Faltas', 'Anticipo', 'Merma Injustificada', 'Otro'
+  descripcion: string;
+  monto: number;
+}
+
+export interface RegistroNomina {
+  id: string;
+  fechaPago: string; // YYYY-MM-DD
+  periodoInicio: string; // YYYY-MM-DD
+  periodoFin: string; // YYYY-MM-DD
+  tipoPeriodo: 'SEMANAL' | 'QUINCENAL' | 'MENSUAL';
+  empleadoNombre: string;
+  empleadoId?: string;
+  empleadoPuesto?: string; // 'Repartidor', 'Tortillero / Producción', 'Cajero', 'Encargado', 'Otro'
+  salarioBase: number;
+  conceptos: ConceptoNomina[];
+  totalPercepciones: number; // Suma de bonos y conceptos a favor
+  totalDeducciones: number; // Suma de descuentos y deducciones
+  netoAPagar: number; // salarioBase + totalPercepciones - totalDeducciones
+  metodoPago: 'EFECTIVO' | 'TRANSFERENCIA' | 'CHEQUE';
+  estado: 'PAGADO' | 'PENDIENTE';
+  comprobanteRef?: string;
+  notas?: string;
+  tenantId?: string;
+  userId?: string;
+  createdAt: string;
+  updatedAt?: string;
 }

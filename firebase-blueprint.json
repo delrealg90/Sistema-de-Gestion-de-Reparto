@@ -245,6 +245,70 @@
         }
       },
       "required": ["nombre", "ownerUid"]
+    },
+    "RegistroNomina": {
+      "title": "RegistroNomina",
+      "description": "Payroll and salary payment record",
+      "type": "object",
+      "properties": {
+        "fechaPago": {
+          "type": "string",
+          "description": "Payment date YYYY-MM-DD"
+        },
+        "periodoInicio": {
+          "type": "string",
+          "description": "Period start date YYYY-MM-DD"
+        },
+        "periodoFin": {
+          "type": "string",
+          "description": "Period end date YYYY-MM-DD"
+        },
+        "tipoPeriodo": {
+          "type": "string",
+          "description": "Payment frequency SEMANAL, QUINCENAL, MENSUAL"
+        },
+        "empleadoNombre": {
+          "type": "string",
+          "description": "Employee full name"
+        },
+        "empleadoPuesto": {
+          "type": "string",
+          "description": "Employee job role"
+        },
+        "salarioBase": {
+          "type": "number",
+          "description": "Base regular salary in MXN"
+        },
+        "conceptos": {
+          "type": "array",
+          "description": "List of bonuses and deductions"
+        },
+        "totalPercepciones": {
+          "type": "number",
+          "description": "Sum of all bonuses in MXN"
+        },
+        "totalDeducciones": {
+          "type": "number",
+          "description": "Sum of all deductions in MXN"
+        },
+        "netoAPagar": {
+          "type": "number",
+          "description": "Net payable amount in MXN"
+        },
+        "metodoPago": {
+          "type": "string",
+          "description": "Payment method EFECTIVO, TRANSFERENCIA, CHEQUE"
+        },
+        "estado": {
+          "type": "string",
+          "description": "Payment status PAGADO or PENDIENTE"
+        },
+        "tenantId": {
+          "type": "string",
+          "description": "Tenant ID"
+        }
+      },
+      "required": ["fechaPago", "empleadoNombre", "salarioBase", "netoAPagar", "metodoPago", "estado"]
     }
   },
   "firestore": {
@@ -271,6 +335,10 @@
     "tenants/{tenantId}": {
       "schema": "Tenant",
       "description": "Collection of tenant businesses"
+    },
+    "nominas/{nominaId}": {
+      "schema": "RegistroNomina",
+      "description": "Collection of payroll and salary payment records"
     }
   }
 }

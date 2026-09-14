@@ -39,7 +39,7 @@ import {
   query,
   where
 } from 'firebase/firestore';
-import { Tienda, RepartoDia, ConfigGeneral, UserAccount, Tenant, POSVentaDirecta, SyncOperation } from '../types';
+import { Tienda, RepartoDia, ConfigGeneral, UserAccount, Tenant, POSVentaDirecta, SyncOperation, RegistroNomina } from '../types';
 import { getScopedKey, getSyncQueue, updateSyncOperation, markPOSSaleAsSyncedLocally, pruneSyncQueue } from '../utils/storage';
 import { withTimeout } from '../utils/asyncUtils';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -396,6 +396,43 @@ export async function setFirebaseCompra(compra: any, tenantId: string, userId?: 
   await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
 }
 
+// 6.5. Sync NOMINAS (Sueldos y Pagos Salariales)
+export function listenNominas(tenantId: string, onUpdate: (nominas: RegistroNomina[]) => void) {
+  if (!tenantId) return () => {};
+  const nominasCollectionRef = collection(db, 'nominas');
+  const q = query(nominasCollectionRef, where('tenantId', '==', tenantId));
+
+  return onSnapshot(q, (snapshot) => {
+    const nominasList: RegistroNomina[] = [];
+    snapshot.forEach((doc) => {
+      nominasList.push({ id: doc.id, ...doc.data() } as RegistroNomina);
+    });
+    nominasList.sort((a, b) => (b.fechaPago || '').localeCompare(a.fechaPago || ''));
+    onUpdate(nominasList);
+  }, (error) => {
+    console.warn('Firestore snapshot error for nominas:', error);
+  });
+}
+
+export async function setFirebaseNomina(nomina: RegistroNomina, tenantId: string, userId?: string) {
+  if (!tenantId) throw new Error("tenantId is required");
+  const docRef = doc(db, 'nominas', nomina.id);
+  const activeUserId = userId || getFirebaseAuth()?.currentUser?.uid;
+  const { id, ...data } = nomina;
+  const payload = {
+    ...data,
+    tenantId,
+    userId: activeUserId || 'unknown',
+    updatedAt: new Date().toISOString()
+  };
+  await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
+}
+
+export async function deleteFirebaseNomina(nominaId: string) {
+  const docRef = doc(db, 'nominas', nominaId);
+  await deleteDoc(docRef);
+}
+
 // 7. Sync ACCOUNTS (Personal)
 export function listenAccounts(tenantId: string, onUpdate: (accounts: UserAccount[]) => void) {
   if (!tenantId) return () => {};
@@ -506,6 +543,38 @@ export async function processPOSSyncQueue(
             isSuccess = false;
             errorMessage = repErr?.message || String(repErr);
           }
+        } else if (op.entity === 'produccion') {
+          try {
+            await setFirebaseProduccion(op.payload, tenantId, userId);
+            isSuccess = true;
+          } catch (prodErr: any) {
+            isSuccess = false;
+            errorMessage = prodErr?.message || String(prodErr);
+          }
+        } else if (op.entity === 'compra') {
+          try {
+            await setFirebaseCompra(op.payload, tenantId, userId);
+            isSuccess = true;
+          } catch (compErr: any) {
+            isSuccess = false;
+            errorMessage = compErr?.message || String(compErr);
+          }
+        } else if (op.entity === 'nomina') {
+          try {
+            await setFirebaseNomina(op.payload, tenantId, userId);
+            isSuccess = true;
+          } catch (nomErr: any) {
+            isSuccess = false;
+            errorMessage = nomErr?.message || String(nomErr);
+          }
+        } else if (op.entity === 'tienda') {
+          try {
+            await setFirebaseTienda(op.payload, tenantId, userId);
+            isSuccess = true;
+          } catch (tiendaErr: any) {
+            isSuccess = false;
+            errorMessage = tiendaErr?.message || String(tiendaErr);
+          }
         } else {
           // Generic entities
           isSuccess = true;
@@ -562,27 +631,36 @@ export async function processPOSSyncQueue(
 }
 
 /**
- * Smart Queue Listener: automatically flushes the queue when network reconnects (online event)
+ * Smart Queue Listener: automatically flushes the queue when network reconnects (online event),
+ * when app comes to foreground (visibilitychange, focus),
  * and periodically checks with exponential backoff.
  */
 export function initSmartSyncQueueListener(tenantId: string, userId?: string): () => void {
   if (typeof window === 'undefined' || !tenantId) return () => {};
 
   const handleOnline = () => {
-    console.info('[SmartSync] Conexión recuperada. Vaciando cola de sincronización en orden cronológico...');
+    console.info('[SmartSync] Conexión recuperada o app visible. Vaciando cola de sincronización en orden cronológico...');
     processPOSSyncQueue(tenantId, userId).catch(err => {
       console.warn('[SmartSync] Error al procesar cola tras recuperar red:', err);
     });
   };
 
-  window.addEventListener('online', handleOnline);
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === 'visible' && navigator.onLine) {
+      handleOnline();
+    }
+  };
 
-  // Periodic interval (every 25 seconds) to retry backed-off transactions
+  window.addEventListener('online', handleOnline);
+  window.addEventListener('focus', handleOnline);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+
+  // Periodic interval (every 20 seconds) to retry backed-off transactions
   const intervalId = setInterval(() => {
     if (typeof navigator !== 'undefined' && navigator.onLine) {
       processPOSSyncQueue(tenantId, userId).catch(() => {});
     }
-  }, 25000);
+  }, 20000);
 
   // Initial trigger if already online
   if (typeof navigator !== 'undefined' && navigator.onLine) {
@@ -591,6 +669,8 @@ export function initSmartSyncQueueListener(tenantId: string, userId?: string): (
 
   return () => {
     window.removeEventListener('online', handleOnline);
+    window.removeEventListener('focus', handleOnline);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
     clearInterval(intervalId);
   };
 }
@@ -794,6 +874,14 @@ export async function forceSyncDatabase(
 
   try {
     let pendingChangesCount = 0;
+
+    // 0. Drain offline sync queue (POS sales, compras, produccion, tiendas)
+    try {
+      const queueRes = await processPOSSyncQueue(tenantId, activeUserId);
+      pendingChangesCount += queueRes.processed;
+    } catch (qErr) {
+      console.warn('Sync queue flush warning during forceSync:', qErr);
+    }
 
     // 1. Sync Config
     try {

@@ -31,6 +31,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { ConfigGeneral, UserAccount, Tienda, POSItem, POSVentaDirecta, MovimientoInventario } from '../types';
 import { getLocalDateString, getStockMostrador, saveStockMostrador, getInventoryMovements, saveInventoryMovements, enqueueSyncOperation } from '../utils/storage';
+import { syncQueue } from '../utils/syncQueue';
 import { getToken } from '../lib/firebase';
 import firebaseConfig from '../../firebase-applet-config.json';
 import type { ProcessTransactionPayload } from '../workers/posTransaction.worker';
@@ -442,6 +443,16 @@ export default function POSView({ config, user, isOnline, ventasHoy, onRegistrar
               operation: 'CREATE',
               payload: nuevaVenta
             }, effectiveTenantId);
+
+            syncQueue.enqueue({
+              entity: 'pos_venta',
+              entityId: nuevaVenta.id,
+              operation: 'CREATE',
+              payload: nuevaVenta,
+              tenantId: effectiveTenantId,
+              userId: user?.uid,
+              summary: `Venta Mostrador: $${nuevaVenta.total.toFixed(2)} (${nuevaVenta.clienteNombre || 'Público general'})`
+            });
           } catch (qErr) {
             console.warn('Error al encolar venta para sincronización offline:', qErr);
           }

@@ -11,7 +11,8 @@ import {
   POSVentaDirecta, 
   MovimientoInventario, 
   MovimientoCaja, 
-  SyncOperation 
+  SyncOperation,
+  RegistroNomina
 } from '../types';
 
 export const STORAGE_KEYS = {
@@ -26,6 +27,7 @@ export const STORAGE_KEYS = {
   STOCK_MOSTRADOR: 't_control_stock_mostrador',
   PRODUCCION_LOG: 't_control_produccion_log',
   COMPRAS: 't_control_compras',
+  NOMINAS: 't_control_nominas',
   AUDIT_LOGS: 't_control_audit_logs',
   TIMELINE: 't_control_timeline_events'
 };
@@ -316,6 +318,44 @@ export function saveCompras(compras: any[], tenantId?: string): void {
   memoryCache[key] = compras;
 }
 
+/**
+ * Registers and retrieves payroll (nóminas) entries in local storage.
+ */
+export function getNominas(tenantId?: string): RegistroNomina[] {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.NOMINAS, effectiveTenantId);
+  if (memoryCache[key]) return memoryCache[key];
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    memoryCache[key] = parsed;
+    return parsed;
+  } catch { return []; }
+}
+
+export function saveNominas(nominas: RegistroNomina[], tenantId?: string): void {
+  const effectiveTenantId = tenantId || 'tenant_default';
+  const key = getScopedKey(STORAGE_KEYS.NOMINAS, effectiveTenantId);
+  localStorage.setItem(key, JSON.stringify(nominas));
+  memoryCache[key] = nominas;
+}
+
+export function saveNomina(nomina: RegistroNomina, tenantId?: string): void {
+  const nominas = getNominas(tenantId);
+  const index = nominas.findIndex(n => n.id === nomina.id);
+  if (index >= 0) {
+    nominas[index] = nomina;
+  } else {
+    nominas.unshift(nomina);
+  }
+  saveNominas(nominas, tenantId);
+}
+
+export function deleteNomina(id: string, tenantId?: string): void {
+  const nominas = getNominas(tenantId).filter(n => n.id !== id);
+  saveNominas(nominas, tenantId);
+}
+
 // -------------------------------------------------------------------------
 // Sync Queue
 // -------------------------------------------------------------------------
@@ -344,8 +384,24 @@ export function enqueueSyncOperation(
 ): SyncOperation {
   const effectiveTenantId = tenantId || 'tenant_default';
   const queue = getSyncQueue(effectiveTenantId);
-  const existing = queue.find(item => item.entity === op.entity && item.entityId === op.entityId);
-  if (existing) return existing;
+  const existingIdx = queue.findIndex(item => item.entity === op.entity && item.entityId === op.entityId);
+  
+  if (existingIdx !== -1) {
+    const existing = queue[existingIdx];
+    // If it was already synchronized, or if it has new updates, re-queue with updated payload
+    const updated: SyncOperation = {
+      ...existing,
+      payload: op.payload,
+      operation: op.operation,
+      status: 'PENDIENTE',
+      nextRetryAt: undefined,
+      lastError: undefined
+    };
+    const nextQueue = [...queue];
+    nextQueue[existingIdx] = updated;
+    saveSyncQueue(nextQueue, effectiveTenantId);
+    return updated;
+  }
 
   const newOp: SyncOperation = {
     operationId: `sync_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,

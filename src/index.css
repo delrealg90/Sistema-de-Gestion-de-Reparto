@@ -22,60 +22,81 @@ body.high-contrast,
   --tw-contrast: 1.25;
 }
 
-html.high-contrast body,
 body.high-contrast {
   color: #000000 !important;
-  font-weight: 500 !important;
+  font-weight: 600 !important;
 }
 
-html.high-contrast.dark body,
-html.high-contrast .dark {
+body.high-contrast.dark,
+html.dark body.high-contrast {
+  background-color: #000000 !important;
   color: #ffffff !important;
 }
 
-html.high-contrast input,
-html.high-contrast select,
-html.high-contrast textarea,
-html.high-contrast button {
+body.high-contrast input,
+body.high-contrast select,
+body.high-contrast textarea,
+body.high-contrast button {
   border-width: 2px !important;
   font-weight: 700 !important;
 }
 
-html.high-contrast .border,
-html.high-contrast .border-t,
-html.high-contrast .border-b,
-html.high-contrast .border-l,
-html.high-contrast .border-r {
-  border-color: #94a3b8 !important;
+body.high-contrast .border,
+body.high-contrast .border-t,
+body.high-contrast .border-b,
+body.high-contrast .border-l,
+body.high-contrast .border-r {
+  border-color: #475569 !important;
 }
 
-html.high-contrast.dark .border,
-html.high-contrast.dark .border-t,
-html.high-contrast.dark .border-b,
-html.high-contrast.dark .border-l,
-html.high-contrast.dark .border-r {
-  border-color: #64748b !important;
+body.high-contrast.dark .border,
+body.high-contrast.dark .border-t,
+body.high-contrast.dark .border-b,
+body.high-contrast.dark .border-l,
+body.high-contrast.dark .border-r,
+html.dark body.high-contrast .border,
+html.dark body.high-contrast .border-t,
+html.dark body.high-contrast .border-b,
+html.dark body.high-contrast .border-l,
+html.dark body.high-contrast .border-r {
+  border-color: #cbd5e1 !important;
 }
 
-html.high-contrast table th,
-html.high-contrast table td {
-  border-color: #64748b !important;
+body.high-contrast table th,
+body.high-contrast table td {
+  border-color: #334155 !important;
 }
 
-html.high-contrast .text-slate-400,
-html.high-contrast .text-slate-500,
-html.high-contrast .text-gray-400,
-html.high-contrast .text-gray-500 {
-  color: #334155 !important;
-  font-weight: 700 !important;
+body.high-contrast .text-slate-400,
+body.high-contrast .text-slate-500,
+body.high-contrast .text-gray-400,
+body.high-contrast .text-gray-500 {
+  color: #0f172a !important;
+  font-weight: 800 !important;
 }
 
-html.high-contrast.dark .text-slate-400,
-html.high-contrast.dark .text-slate-500,
-html.high-contrast.dark .text-gray-400,
-html.high-contrast.dark .text-gray-500 {
-  color: #cbd5e1 !important;
-  font-weight: 700 !important;
+body.high-contrast.dark .text-slate-400,
+body.high-contrast.dark .text-slate-500,
+body.high-contrast.dark .text-gray-400,
+body.high-contrast.dark .text-gray-500,
+html.dark body.high-contrast .text-slate-400,
+html.dark body.high-contrast .text-slate-500,
+html.dark body.high-contrast .text-gray-400,
+html.dark body.high-contrast .text-gray-500 {
+  color: #ffffff !important;
+  font-weight: 800 !important;
+}
+
+body.high-contrast .bg-slate-50,
+body.high-contrast .bg-gray-50 {
+  background-color: #f1f5f9 !important;
+}
+
+body.high-contrast.dark .bg-slate-900,
+body.high-contrast.dark .bg-slate-950,
+html.dark body.high-contrast .bg-slate-900,
+html.dark body.high-contrast .bg-slate-950 {
+  background-color: #000000 !important;
 }
 
 /* Prevent zoom on focus in iOS and Android mobile inputs */

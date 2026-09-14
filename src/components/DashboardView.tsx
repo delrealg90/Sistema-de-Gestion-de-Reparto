@@ -29,7 +29,8 @@ import {
   Settings,
   ChevronDown,
   BarChart3,
-  ShieldCheck
+  ShieldCheck,
+  Wallet
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -65,6 +66,7 @@ interface DashboardViewProps {
   onNavigateToClientes?: () => void;
   onNavigateToHistorial?: () => void;
   onNavigateToAjustes?: () => void;
+  onNavigateToNominas?: () => void;
 }
 
 export default function DashboardView({ 
@@ -82,7 +84,8 @@ export default function DashboardView({
   onNavigateToCaja,
   onNavigateToClientes,
   onNavigateToHistorial,
-  onNavigateToAjustes
+  onNavigateToAjustes,
+  onNavigateToNominas
 }: DashboardViewProps) {
   const [expandedSection, setExpandedSection] = useState<'ventas' | 'produccion' | 'reparto' | 'deudas' | null>(null);
 
@@ -432,7 +435,26 @@ export default function DashboardView({
             </div>
           </button>
 
-          {/* 8. AJUSTES */}
+          {/* 8. NÓMINAS Y SUELDOS */}
+          <button 
+            onClick={onNavigateToNominas} 
+            className="group bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 hover:border-emerald-500/60 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 text-left transition-all active:scale-[0.98] cursor-pointer shadow-xs flex flex-col justify-between"
+          >
+            <div className="flex items-start justify-between mb-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center group-hover:scale-105 transition-transform">
+                <Wallet className="w-5 h-5" />
+              </div>
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/40">
+                Sueldos
+              </span>
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">Nóminas</h4>
+              <p className="text-[11px] text-slate-500 mt-0.5">Pagos salariales y bonos</p>
+            </div>
+          </button>
+
+          {/* 9. AJUSTES */}
           <button 
             onClick={onNavigateToAjustes} 
             className="group bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 hover:border-slate-400 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 text-left transition-all active:scale-[0.98] cursor-pointer shadow-xs flex flex-col justify-between"
