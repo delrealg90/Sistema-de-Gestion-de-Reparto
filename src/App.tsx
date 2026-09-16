@@ -1154,6 +1154,7 @@ export default function App() {
               onOpenShareModal={() => setIsShareModalOpen(true)}
               onOpenInstallModal={() => setIsInstallModalOpen(true)}
               posSales={posSales}
+              produccionLogs={produccionLogs}
               accounts={accounts}
               onRegistrarUsuario={handleCreateUser}
               onOpenSuperAdminModal={() => setShowSuperAdminModal(true)}

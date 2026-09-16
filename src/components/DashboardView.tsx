@@ -33,16 +33,9 @@ import {
   Wallet
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import {
-  XAxis,
-  YAxis, 
-  Tooltip, 
-  ResponsiveContainer, 
-  AreaChart, 
-  Area 
-} from 'recharts';
-import { RepartoDia, Tienda, UserAccount, ConfigGeneral, POSVentaDirecta } from '../types';
+import { RepartoDia, Tienda, UserAccount, ConfigGeneral, POSVentaDirecta, ProduccionRegistro } from '../types';
 import { getLocalDateString } from '../utils/storage';
+import SalesProductionTrendsChart from './SalesProductionTrendsChart';
 
 interface DashboardViewProps {
   repartos: RepartoDia[];
@@ -56,6 +49,7 @@ interface DashboardViewProps {
   onOpenShareModal?: () => void;
   onOpenInstallModal?: () => void;
   posSales: POSVentaDirecta[];
+  produccionLogs?: ProduccionRegistro[];
   accounts: UserAccount[];
   onRegistrarUsuario: (user: UserAccount) => void;
   onOpenSuperAdminModal?: () => void;
@@ -78,6 +72,7 @@ export default function DashboardView({
   user,
   onResumeReparto,
   posSales,
+  produccionLogs = [],
   onNavigateToPOS,
   onNavigateToProduccion,
   onNavigateToCompras,
@@ -123,14 +118,6 @@ export default function DashboardView({
       rutasActivas: repartosHoy.filter(r => !r.completado).length
     };
   }, [allRepartos, posSales, todayStr]);
-
-  const chartData = useMemo(() => {
-    return allRepartos.slice(0, 7).reverse().map(r => ({
-      fecha: r.fecha.split('-').slice(1).reverse().join('/'),
-      venta: r.totalVentaPesos,
-      cobrado: r.totalCobradoPesos
-    }));
-  }, [allRepartos]);
 
   // ==========================================
   // SIMPLE MODE FOR STAFF
@@ -242,6 +229,16 @@ export default function DashboardView({
                 </div>
                 <ChevronRight className="w-5 h-5 text-slate-400 group-hover:translate-x-0.5 transition-transform" />
               </button>
+
+              <div className="pt-2">
+                <SalesProductionTrendsChart
+                  repartos={allRepartos}
+                  posSales={posSales}
+                  produccionLogs={produccionLogs}
+                  onNavigateToProduccion={onNavigateToProduccion}
+                  onNavigateToPOS={onNavigateToPOS}
+                />
+              </div>
             </>
           )}
         </div>
@@ -475,42 +472,16 @@ export default function DashboardView({
         </div>
       </div>
 
-      {/* LEVEL 3: DETAILED SECTIONS */}
-      <div className="space-y-3">
-        {/* SECTION: TENDENCIAS DE VENTA */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-          <button
-            onClick={() => setExpandedSection(expandedSection === 'ventas' ? null : 'ventas')}
-            className="w-full p-4 flex items-center justify-between hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center gap-3">
-              <BarChart3 className="w-4 h-4 text-slate-600 dark:text-slate-400" />
-              <div className="text-left">
-                <h4 className="text-xs font-bold text-slate-900 dark:text-white">Tendencias de Venta (Últimos 7 días)</h4>
-                <p className="text-[11px] text-slate-500">Comparativa de venta total vs efectivo cobrado</p>
-              </div>
-            </div>
-            <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${expandedSection === 'ventas' ? 'rotate-180' : ''}`} />
-          </button>
-
-          <AnimatePresence>
-            {expandedSection === 'ventas' && (
-              <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="px-4 pb-4">
-                <div className="h-56 w-full pt-2">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <XAxis dataKey="fecha" stroke="#94a3b8" fontSize={11} tickLine={false} />
-                      <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} />
-                      <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', border: '1px solid #334155', color: '#fff', fontSize: '11px' }} />
-                      <Area type="monotone" dataKey="venta" stroke="#3b82f6" fillOpacity={0.08} fill="#3b82f6" name="Venta ($)" strokeWidth={2} />
-                      <Area type="monotone" dataKey="cobrado" stroke="#10b981" fillOpacity={0.08} fill="#10b981" name="Cobrado ($)" strokeWidth={2} />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
+      {/* LEVEL 3: DETAILED SECTIONS & ANALYTICS */}
+      <div className="space-y-4">
+        {/* VISUALIZACIÓN RECHARTS: VENTAS Y PRODUCCIÓN DE LOS ÚLTIMOS 7 DÍAS */}
+        <SalesProductionTrendsChart
+          repartos={allRepartos}
+          posSales={posSales}
+          produccionLogs={produccionLogs}
+          onNavigateToProduccion={onNavigateToProduccion}
+          onNavigateToPOS={onNavigateToPOS}
+        />
 
         {/* SECTION: ESTADO DE RUTAS HOY */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">

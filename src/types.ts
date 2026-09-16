@@ -293,3 +293,26 @@ export interface RegistroNomina {
   createdAt: string;
   updatedAt?: string;
 }
+
+// ==========================================
+// Módulo de Producción y Molienda
+// ==========================================
+
+export interface ProduccionRegistro {
+  id: string;
+  fecha: string; // YYYY-MM-DD
+  operador: string;
+  kgNormal: number;
+  kgMedios: number;
+  sacosHarina: number;
+  gasLiters: number;
+  totoposPz: number;
+  salsasPz: number;
+  observaciones: string;
+  tenantId?: string;
+  userId?: string;
+  createdAt?: string;
+  kilosTotales?: number;
+  kilosHarina?: number;
+}
+
